@@ -79,14 +79,17 @@
     return { texts: texts, codes: codes };
   }
 
-  // ---------- 4. Wizard Self-Anamnesis (anamnesis.html) ----------
+  // ---------- 4. Wizard Self-Anamnesis Multi-Keluhan (anamnesis.html) ----------
   var wiz = document.querySelector('[data-wizard]');
   if (wiz) {
-    var steps = Array.prototype.slice.call(wiz.querySelectorAll('.step'));
-    var bars = Array.prototype.slice.call(wiz.querySelectorAll('.stepper .s'));
+    var stepsContainer = document.getElementById('module-steps-container');
+    var stepperEl = document.getElementById('wizard-stepper');
     var meta = document.getElementById('step-meta');
-    
-    var titles = [
+    var wizTitle = document.getElementById('wizard-title');
+    var reviewStep = document.getElementById('step-review');
+    var sakitKepalaHtml = stepsContainer ? stepsContainer.innerHTML : '';
+
+    var sakitKepalaTitles = [
       'Keluhan Utama & Screening Red Flag',
       'Karakteristik Sakit Kepala',
       'Faktor Pemicu & Pemberberat',
@@ -95,40 +98,172 @@
       'Kebiasaan & Gaya Hidup',
       'Tinjau Jawaban Anda'
     ];
+
+    var currentModuleId = 'sakit_kepala';
+    var steps = [];
+    var bars = [];
+    var stepTitles = [];
     var cur = 0;
+
+    function renderDynamicModuleSteps(modId) {
+      var mod = (typeof CLINICAL_MODULES !== 'undefined') ? CLINICAL_MODULES[modId] : null;
+      if (!mod || !mod.steps || !stepsContainer) return;
+
+      var html = mod.steps.map(function (st, sIdx) {
+        var isFirst = sIdx === 0;
+        var isLastModuleStep = sIdx === mod.steps.length - 1;
+        var qHtml = st.questions.map(function (q) {
+          var condAttr = q.showIfCode ? ' data-show-if="' + q.showIfCode + '" style="display:none;"' : '';
+          var mutexAttr = q.mutexPairs ? ' data-mutex=\'' + JSON.stringify(q.mutexPairs) + '\'' : '';
+          var sensitiveBadge = q.isSensitive
+            ? '<div class="alert alert-info mb-1" style="padding:.6rem .85rem;"><svg class="ic ic-sm"><use href="#i-shield"/></svg><p class="xs">' + (q.hint || 'Opsional & hanya terlihat oleh dokter.') + '</p></div>'
+            : '';
+
+          var innerHtml = '';
+          if (q.groups && q.groups.length) {
+            innerHtml += q.groups.map(function (grp) {
+              return '<div class="organ-title">' + grp.title + '</div><div class="chips">' +
+                grp.options.map(function (opt) {
+                  return '<label class="chip"><input type="' + q.type + '" name="' + q.name + '" data-code="' + opt.code + '" value="' + opt.code + '"' + (opt.exclusive ? ' data-exclusive="true"' : '') + '><span>' + opt.text + '</span></label>';
+                }).join('') +
+              '</div>';
+            }).join('');
+          }
+          if (q.options && q.options.length) {
+            innerHtml += '<div class="chips"' + (q.groups ? ' style="margin-top:1rem;"' : '') + '>' +
+              q.options.map(function (opt) {
+                return '<label class="chip"><input type="' + q.type + '" name="' + q.name + '" data-code="' + opt.code + '" value="' + opt.code + '"' + (opt.exclusive ? ' data-exclusive="true"' : '') + '><span>' + opt.text + '</span></label>';
+              }).join('') +
+            '</div>';
+          }
+
+          return '<div class="q" data-q-id="' + q.id + '"' + condAttr + mutexAttr + '>' +
+            '<span class="label">' + q.label + '</span>' +
+            sensitiveBadge +
+            innerHtml +
+          '</div>';
+        }).join('');
+
+        var navActions = isFirst
+          ? '<a href="pasien-dashboard.html" class="btn btn-outline">Batal</a><button type="button" class="btn btn-primary" data-next>Lanjut <svg class="ic"><use href="#i-arrow"/></svg></button>'
+          : '<button type="button" class="btn btn-outline" data-prev><svg class="ic"><use href="#i-back"/></svg>Kembali</button><button type="button" class="btn btn-primary" data-next>' + (isLastModuleStep ? 'Tinjau jawaban' : 'Lanjut') + ' <svg class="ic"><use href="#i-arrow"/></svg></button>';
+
+        return '<section class="step card' + (isFirst ? ' active' : '') + '" data-step="' + (sIdx + 1) + '">' +
+          '<div class="card-head"><h2><svg class="ic"><use href="#i-stetho"/></svg>' + st.title + '</h2></div>' +
+          qHtml +
+          '<div class="wizard-actions">' + navActions + '</div>' +
+        '</section>';
+      }).join('');
+
+      stepsContainer.innerHTML = html;
+    }
+
+    function setupModule(modId) {
+      currentModuleId = modId;
+      var mod = (typeof CLINICAL_MODULES !== 'undefined') ? CLINICAL_MODULES[modId] : null;
+      if (wizTitle && mod) {
+        wizTitle.textContent = 'Self-Anamnesis: ' + mod.label;
+      }
+
+      if (modId === 'sakit_kepala') {
+        if (stepsContainer) stepsContainer.innerHTML = sakitKepalaHtml;
+        stepTitles = sakitKepalaTitles.slice();
+      } else if (mod && mod.steps) {
+        renderDynamicModuleSteps(modId);
+        stepTitles = mod.steps.map(function (s) { return s.title; }).concat(['Tinjau Jawaban Anda']);
+      }
+
+      steps = Array.prototype.slice.call(wiz.querySelectorAll('.step'));
+      if (stepperEl) {
+        stepperEl.innerHTML = steps.map(function (_, idx) {
+          return '<div class="s' + (idx === 0 ? ' active' : '') + '"></div>';
+        }).join('');
+        bars = Array.prototype.slice.call(stepperEl.querySelectorAll('.s'));
+      }
+      show(0);
+    }
+
+    function updateConditionalQuestions() {
+      var condEls = wiz.querySelectorAll('[data-show-if]');
+      condEls.forEach(function (el) {
+        var reqCode = el.getAttribute('data-show-if');
+        var trigger = wiz.querySelector('input[data-code="' + reqCode + '"]:checked');
+        if (trigger) {
+          el.style.display = '';
+        } else {
+          el.style.display = 'none';
+          el.querySelectorAll('input:checked').forEach(function (inp) { inp.checked = false; });
+        }
+      });
+    }
 
     function show(i) {
       cur = Math.max(0, Math.min(steps.length - 1, i));
       steps.forEach(function (el, k) { el.classList.toggle('active', k === cur); });
       bars.forEach(function (b, k) { b.className = 's' + (k < cur ? ' done' : k === cur ? ' cur' : ''); });
       if (meta) {
-        meta.innerHTML = '<span>Langkah ' + (cur + 1) + ' dari ' + steps.length + '</span> · <b>' + (titles[cur] || '') + '</b>';
+        meta.innerHTML = '<span>Langkah ' + (cur + 1) + ' dari ' + steps.length + '</span> · <b>' + (stepTitles[cur] || '') + '</b>';
       }
       if (cur === steps.length - 1) buildReview();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    wiz.querySelectorAll('input[name="modul_keluhan"]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        if (r.checked) setupModule(r.value);
+      });
+    });
+
     wiz.addEventListener('click', function (e) {
       var n = e.target.closest('[data-next]'), p = e.target.closest('[data-prev]');
       
       if (n) {
-        // Cek jika sedang di Langkah 1 (cur === 0)
-        if (cur === 0) {
-          // 1. Cek apakah opsi terbentur/cedera dipilih (ONS06)
-          var traumaInput = wiz.querySelector('input[name="cedera_kepala"]:checked');
-          var isTrauma = traumaInput && (traumaInput.getAttribute('data-code') === 'ONS06' || traumaInput.value === 'ONS06');
-
-          // 2. Cek apakah ada gejala tanda bahaya (RF01 / RF02) yang dicentang
-          var redFlagChecked = wiz.querySelectorAll('input[name="red_flag"]:checked');
-          var hasRedFlag = Array.prototype.some.call(redFlagChecked, function (el) {
-            var code = el.getAttribute('data-code');
-            return code === 'RF01' || code === 'RF02';
-          });
-
-          // Jika salah satu terpenuhi, langsung alihkan ke halaman IGD
-          if (isTrauma || hasRedFlag) {
-            window.location.href = 'redflag-warning.html';
-            return; // Hentikan alur, jangan lanjut ke langkah 2
+        if (currentModuleId === 'sakit_kepala') {
+          if (cur === 0) {
+            var traumaInput = wiz.querySelector('input[name="cedera_kepala"]:checked');
+            var isTrauma = traumaInput && (traumaInput.getAttribute('data-code') === 'ONS06' || traumaInput.value === 'ONS06');
+            var redFlagChecked = wiz.querySelectorAll('input[name="red_flag"]:checked');
+            var hasRedFlag = Array.prototype.some.call(redFlagChecked, function (el) {
+              var code = el.getAttribute('data-code');
+              return code === 'RF01' || code === 'RF02';
+            });
+            if (isTrauma || hasRedFlag) {
+              localStorage.setItem('anamneself_data', JSON.stringify(kumpulkanDataPasien()));
+              window.location.href = 'redflag-warning.html';
+              return;
+            }
+          }
+          if (cur === 1) {
+            var intInput = wiz.querySelector('input[name="intensitas"]:checked');
+            if (intInput && intInput.getAttribute('data-code') === 'INT04') {
+              localStorage.setItem('anamneself_data', JSON.stringify(kumpulkanDataPasien()));
+              window.location.href = 'redflag-warning.html';
+              return;
+            }
+          }
+          if (cur === 3) {
+            var pen01 = wiz.querySelector('input[name="penyerta"][data-code="PEN01"]:checked');
+            var pen29 = wiz.querySelector('input[name="penyerta"][data-code="PEN29"]:checked');
+            if (pen01 && pen29) {
+              localStorage.setItem('anamneself_data', JSON.stringify(kumpulkanDataPasien()));
+              window.location.href = 'redflag-warning.html';
+              return;
+            }
+          }
+        } else {
+          // Modul Batuk & Diare: cek red flag di Langkah 1 (cur === 0)
+          if (cur === 0) {
+            var activeStep = steps[0];
+            var rfChecked = activeStep ? activeStep.querySelectorAll('input[type="checkbox"]:checked') : [];
+            var hasRf = Array.prototype.some.call(rfChecked, function (el) {
+              var code = el.getAttribute('data-code');
+              return code && code.indexOf('RF') === 0;
+            });
+            if (hasRf) {
+              localStorage.setItem('anamneself_data', JSON.stringify(kumpulkanDataPasien()));
+              window.location.href = 'redflag-warning.html';
+              return;
+            }
           }
         }
 
@@ -138,97 +273,157 @@
       if (p) show(cur - 1);
     });
 
-    // Logika Eksklusif (Mutual Exclusive untuk opsi "Tidak ada" / "NONE" / "PRE12")
+    // Logika Eksklusif, Mutual Exclusive, & Kondisional
     wiz.addEventListener('change', function (e) {
       var target = e.target;
-      if (target.type !== 'checkbox') return;
+      if (target.name === 'modul_keluhan') return;
 
-      var groupName = target.name;
-      var code = target.getAttribute('data-code');
+      if (target.type === 'checkbox') {
+        var groupName = target.name;
+        var code = target.getAttribute('data-code');
+        var isExclusive = target.getAttribute('data-exclusive') === 'true' || code === 'NONE' || code === 'PRE12';
 
-      if (code === 'NONE' || code === 'PRE12') {
-        if (target.checked) {
-          var others = wiz.querySelectorAll('input[name="' + groupName + '"]');
-          others.forEach(function (el) {
-            if (el !== target) el.checked = false;
+        if (isExclusive) {
+          if (target.checked) {
+            wiz.querySelectorAll('input[name="' + groupName + '"]').forEach(function (el) {
+              if (el !== target) el.checked = false;
+            });
+          }
+        } else if (target.checked) {
+          wiz.querySelectorAll('input[name="' + groupName + '"][data-exclusive="true"], input[name="' + groupName + '"][data-code="NONE"], input[name="' + groupName + '"][data-code="PRE12"]').forEach(function (el) {
+            el.checked = false;
           });
         }
-      } else {
-        if (target.checked) {
-          var noneEl = wiz.querySelector('input[name="' + groupName + '"][data-code="NONE"], input[name="' + groupName + '"][data-code="PRE12"]');
-          if (noneEl) noneEl.checked = false;
+
+        if (code === 'KEB03' && target.checked) {
+          var keb04 = wiz.querySelector('input[name="kebiasaan"][data-code="KEB04"]');
+          if (keb04) keb04.checked = false;
+        } else if (code === 'KEB04' && target.checked) {
+          var keb03 = wiz.querySelector('input[name="kebiasaan"][data-code="KEB03"]');
+          if (keb03) keb03.checked = false;
+        }
+
+        // Cek mutexPairs pada pertanyaan dinamis (mis. BAB01 vs BAB02)
+        var qParent = target.closest('[data-mutex]');
+        if (qParent && target.checked) {
+          try {
+            var pairs = JSON.parse(qParent.getAttribute('data-mutex'));
+            pairs.forEach(function (pair) {
+              if (pair.indexOf(code) !== -1) {
+                pair.forEach(function (otherCode) {
+                  if (otherCode !== code) {
+                    var otherEl = qParent.querySelector('input[data-code="' + otherCode + '"]');
+                    if (otherEl) otherEl.checked = false;
+                  }
+                });
+              }
+            });
+          } catch (err) {}
         }
       }
 
-      if (code === 'KEB03' && target.checked) {
-        var keb04 = wiz.querySelector('input[name="kebiasaan"][data-code="KEB04"]');
-        if (keb04) keb04.checked = false;
-      } else if (code === 'KEB04' && target.checked) {
-        var keb03 = wiz.querySelector('input[name="kebiasaan"][data-code="KEB03"]');
-        if (keb03) keb03.checked = false;
-      }
+      updateConditionalQuestions();
     });
 
     function kumpulkanDataPasien() {
-      var ku = getRadioData('keluhan_utama', 'Sakit kepala', 'KU01');
-      var cedera = getRadioData('cedera_kepala', 'Tidak', 'NONE');
-      var redFlag = getCheckedDataArray('red_flag');
+      if (currentModuleId === 'sakit_kepala') {
+        var cedera = getRadioData('cedera_kepala', 'Tidak', 'NONE');
+        var redFlag = getCheckedDataArray('red_flag');
+        var lokasi = getCheckedDataArray('lokasi');
+        var sensasi = getCheckedDataArray('sensasi');
+        var intensitas = getRadioData('intensitas', 'Sedang', 'INT02');
+        var onset = getRadioData('onset', 'Pelan-pelan bertambah berat', 'ONS02');
+        var frekuensi = getRadioData('frekuensi', 'Kadang-kadang, kurang dari 15 hari per bulan', 'FRE02');
+        var durasi = getRadioData('durasi', '4 sampai 72 jam', 'DUR03');
+        var pemicu = getCheckedDataArray('pemicu');
+        var penyerta = getCheckedDataArray('penyerta');
+        var rpd = getCheckedDataArray('rpd');
+        var rpk = getCheckedDataArray('rpk');
+        var kebiasaan = getCheckedDataArray('kebiasaan');
 
-      var lokasi = getCheckedDataArray('lokasi');
-      var sensasi = getCheckedDataArray('sensasi');
-      var intensitas = getRadioData('intensitas', 'Sedang', 'INT02');
-      var onset = getRadioData('onset', 'Pelan-pelan bertambah berat', 'ONS02');
-      var frekuensi = getRadioData('frekuensi', 'Kadang-kadang, kurang dari 15 hari per bulan', 'FRE02');
-      var durasi = getRadioData('durasi', '4 sampai 72 jam', 'DUR03');
+        var allCodes = [].concat(
+          cedera.code !== 'NONE' ? [cedera.code] : [],
+          redFlag.codes, lokasi.codes, sensasi.codes,
+          intensitas.code !== 'NONE' ? [intensitas.code] : [],
+          onset.code !== 'NONE' ? [onset.code] : [],
+          frekuensi.code !== 'NONE' ? [frekuensi.code] : [],
+          durasi.code !== 'NONE' ? [durasi.code] : [],
+          pemicu.codes, penyerta.codes, rpd.codes, rpk.codes, kebiasaan.codes
+        );
 
-      var pemicu = getCheckedDataArray('pemicu');
-      var penyerta = getCheckedDataArray('penyerta');
-      var rpd = getCheckedDataArray('rpd');
-      var rpk = getCheckedDataArray('rpk');
-      var kebiasaan = getCheckedDataArray('kebiasaan');
+        var isRF03 = penyerta.codes.indexOf('PEN01') !== -1 && penyerta.codes.indexOf('PEN29') !== -1;
+        if (isRF03 && allCodes.indexOf('RF03') === -1) allCodes.push('RF03');
 
-      var allCodes = [].concat(
-        cedera.code !== 'NONE' ? [cedera.code] : [],
-        redFlag.codes,
-        lokasi.codes,
-        sensasi.codes,
-        intensitas.code !== 'NONE' ? [intensitas.code] : [],
-        onset.code !== 'NONE' ? [onset.code] : [],
-        frekuensi.code !== 'NONE' ? [frekuensi.code] : [],
-        durasi.code !== 'NONE' ? [durasi.code] : [],
-        pemicu.codes,
-        penyerta.codes,
-        rpd.codes,
-        rpk.codes,
-        kebiasaan.codes
-      );
+        var isTraumaGate = cedera.code === 'ONS06' || rpd.codes.indexOf('RPD07') !== -1;
+        var isRedFlagEmergency = redFlag.codes.length > 0 || intensitas.code === 'INT04' || isRF03;
 
-      var isRF03 = penyerta.codes.indexOf('PEN01') !== -1 && penyerta.codes.indexOf('PEN29') !== -1;
-      if (isRF03 && allCodes.indexOf('RF03') === -1) {
-        allCodes.push('RF03');
+        return {
+          moduleId: 'sakit_kepala',
+          organ: 'Sistem Saraf',
+          keluhanUtama: 'Sakit kepala',
+          cederaKepala: cedera.text,
+          redFlagGejala: redFlag.texts.length ? redFlag.texts.join('; ') : 'Tidak ada',
+          lokasi: lokasi.texts.length ? lokasi.texts.join(', ') : 'Belum dipilih',
+          sensasi: sensasi.texts.length ? sensasi.texts.join(', ') : 'Belum dipilih',
+          intensitas: intensitas.text,
+          onset: onset.text,
+          frekuensi: frekuensi.text,
+          durasi: durasi.text,
+          pemicu: pemicu.texts.length ? pemicu.texts.join(', ') : 'Tidak ada pemicu yang jelas',
+          keluhanPenyerta: penyerta.texts.length ? penyerta.texts.join(', ') : 'Tidak ada keluhan lain',
+          penyakitDahulu: rpd.texts.length ? rpd.texts.join(', ') : 'Tidak ada riwayat',
+          riwayatKeluarga: rpk.texts.length ? rpk.texts.join(', ') : 'Tidak ada',
+          kebiasaan: kebiasaan.texts.length ? kebiasaan.texts.join(', ') : 'Tidak ada',
+          codes: allCodes,
+          isTraumaGate: isTraumaGate,
+          isRedFlagEmergency: isRedFlagEmergency
+        };
       }
 
-      var isTraumaGate = cedera.code === 'ONS06';
-      var isRedFlagEmergency = redFlag.codes.length > 0 || intensitas.code === 'INT04' || isRF03;
+      // Modul Batuk atau Diare
+      var mod = CLINICAL_MODULES[currentModuleId];
+      var modCodes = [];
+      var summaryPairs = [];
+      var sensitiveAnswers = [];
+      var rfTexts = [];
+
+      mod.steps.forEach(function (st) {
+        st.questions.forEach(function (q) {
+          var qEl = wiz.querySelector('[data-q-id="' + q.id + '"]');
+          if (qEl && qEl.style.display === 'none') return;
+
+          if (q.type === 'radio') {
+            var res = getRadioData(q.name, 'Belum dipilih', 'NONE');
+            if (res.code && res.code !== 'NONE') modCodes.push(res.code);
+            summaryPairs.push({ label: q.label.replace(/<[^>]+>/g, '').replace(/^\d+\.\s*/, '').replace(/:$/, ''), value: res.text });
+          } else {
+            var arr = getCheckedDataArray(q.name);
+            arr.codes.forEach(function (c) {
+              if (modCodes.indexOf(c) === -1) modCodes.push(c);
+            });
+            var valText = arr.texts.length ? arr.texts.join(', ') : 'Tidak ada';
+            if (q.isSensitive) {
+              if (arr.codes.length > 0) sensitiveAnswers.push({ label: q.label.replace(/^\d+\.\s*/, ''), value: valText });
+            } else {
+              if (q.redFlagCodes) rfTexts = arr.texts;
+              summaryPairs.push({ label: q.label.replace(/<[^>]+>/g, '').replace(/^\d+\.\s*/, '').replace(/:$/, ''), value: valText });
+            }
+          }
+        });
+      });
+
+      var hasRf = modCodes.some(function (c) { return c.indexOf('RF') === 0; });
 
       return {
-        keluhanUtama: ku.text,
-        cederaKepala: cedera.text,
-        redFlagGejala: redFlag.texts.length ? redFlag.texts.join('; ') : 'Tidak ada',
-        lokasi: lokasi.texts.length ? lokasi.texts.join(', ') : 'Belum dipilih',
-        sensasi: sensasi.texts.length ? sensasi.texts.join(', ') : 'Belum dipilih',
-        intensitas: intensitas.text,
-        onset: onset.text,
-        frekuensi: frekuensi.text,
-        durasi: durasi.text,
-        pemicu: pemicu.texts.length ? pemicu.texts.join(', ') : 'Tidak ada pemicu yang jelas',
-        keluhanPenyerta: penyerta.texts.length ? penyerta.texts.join(', ') : 'Tidak ada keluhan lain',
-        penyakitDahulu: rpd.texts.length ? rpd.texts.join(', ') : 'Tidak ada riwayat',
-        riwayatKeluarga: rpk.texts.length ? rpk.texts.join(', ') : 'Tidak ada',
-        kebiasaan: kebiasaan.texts.length ? kebiasaan.texts.join(', ') : 'Tidak ada',
-        codes: allCodes,
-        isTraumaGate: isTraumaGate,
-        isRedFlagEmergency: isRedFlagEmergency
+        moduleId: currentModuleId,
+        organ: mod.organ,
+        keluhanUtama: mod.label,
+        redFlagGejala: rfTexts.length ? rfTexts.join('; ') : 'Tidak ada',
+        summaryPairs: summaryPairs,
+        sensitiveAnswers: sensitiveAnswers,
+        codes: modCodes,
+        isTraumaGate: false,
+        isRedFlagEmergency: hasRf
       };
     }
 
@@ -236,28 +431,38 @@
       var out = document.getElementById('review');
       if (!out) return;
       var d = kumpulkanDataPasien();
-      var rows = [
-        ['Keluhan Utama', d.keluhanUtama],
-        ['Riwayat Benturan / Trauma', d.cederaKepala],
-        ['Tanda Bahaya (Red Flag)', d.redFlagGejala],
-        ['Lokasi Sakit Kepala', d.lokasi],
-        ['Sensasi Nyeri', d.sensasi],
-        ['Tingkat Keparahan', d.intensitas],
-        ['Onset Sakit Kepala', d.onset],
-        ['Frekuensi Serangan', d.frekuensi],
-        ['Durasi Serangan', d.durasi],
-        ['Faktor Pemicu', d.pemicu],
-        ['Keluhan Penyerta Lainnya', d.keluhanPenyerta],
-        ['Riwayat Penyakit Dahulu', d.penyakitDahulu],
-        ['Riwayat Keluarga / Sekitar', d.riwayatKeluarga],
-        ['Kebiasaan Sehari-hari', d.kebiasaan]
-      ];
+      var rows;
+      if (d.moduleId === 'sakit_kepala') {
+        rows = [
+          ['Keluhan Utama', d.keluhanUtama],
+          ['Riwayat Benturan / Trauma', d.cederaKepala],
+          ['Tanda Bahaya (Red Flag)', d.redFlagGejala],
+          ['Lokasi Sakit Kepala', d.lokasi],
+          ['Sensasi Nyeri', d.sensasi],
+          ['Tingkat Keparahan', d.intensitas],
+          ['Onset Sakit Kepala', d.onset],
+          ['Frekuensi Serangan', d.frekuensi],
+          ['Durasi Serangan', d.durasi],
+          ['Faktor Pemicu', d.pemicu],
+          ['Keluhan Penyerta Lainnya', d.keluhanPenyerta],
+          ['Riwayat Penyakit Dahulu', d.penyakitDahulu],
+          ['Riwayat Keluarga / Sekitar', d.riwayatKeluarga],
+          ['Kebiasaan Sehari-hari', d.kebiasaan]
+        ];
+      } else {
+        rows = [['Keluhan Utama', d.keluhanUtama]].concat(
+          (d.summaryPairs || []).map(function (p) { return [p.label, p.value]; })
+        );
+        if (d.sensitiveAnswers && d.sensitiveAnswers.length) {
+          rows.push(['Riwayat Sensitif (Opsional)', 'Tercatat (hanya ditampilkan kepada dokter pemeriksa)']);
+        }
+      }
       out.innerHTML = rows.map(function (r) {
         return '<div class="review-item"><b>' + r[0] + '</b><span>' + (r[1] || '-').replace(/</g, '&lt;') + '</span></div>';
       }).join('');
     }
 
-    var btnKirim = wiz.querySelector('section[data-step="7"] .btn-primary, a[href*="pasien-dashboard.html"].btn-primary');
+    var btnKirim = reviewStep ? reviewStep.querySelector('.btn-primary') : null;
     if (btnKirim) {
       btnKirim.addEventListener('click', function () {
         var dataPasien = kumpulkanDataPasien();
@@ -265,7 +470,7 @@
       });
     }
 
-    show(0);
+    setupModule('sakit_kepala');
   }
 
   // ---------- 5. SINKRONISASI DASHBOARD DOKTER (dokter-dashboard.html) ----------
@@ -285,7 +490,7 @@
 
       var elOrgan = document.getElementById('dash-organ');
       if (elOrgan) {
-        elOrgan.textContent = 'Sistem Saraf';
+        elOrgan.textContent = dDash.organ || 'Sistem Saraf';
       }
 
       var elPrioritas = document.getElementById('dash-prioritas');
@@ -324,44 +529,68 @@
 
     var ku = document.getElementById('dt-keluhan-utama');
     var kl = document.getElementById('dt-keluhan-lain');
-    if (ku) ku.innerHTML = '<span class="badge badge-danger">' + d.keluhanUtama + '</span>';
-    if (kl) {
-      kl.innerHTML = '<span class="badge badge-neutral">' + d.keluhanPenyerta + '</span>';
-    }
+    if (ku) ku.innerHTML = '<span class="badge badge-danger">' + (d.keluhanUtama || 'Sakit kepala') + '</span>';
 
-    var rps = document.getElementById('dt-rps');
-    if (rps) {
-      rps.innerHTML = 
-        '<dt>Lokasi keluhan</dt><dd>' + d.lokasi + '</dd>' +
-        '<dt>Sensasi dirasakan</dt><dd>' + d.sensasi + '</dd>' +
-        '<dt>Tingkat keparahan</dt><dd>' + d.intensitas + '</dd>' +
-        '<dt>Cara onset muncul</dt><dd>' + d.onset + '</dd>' +
-        '<dt>Frekuensi</dt><dd>' + d.frekuensi + '</dd>' +
-        '<dt>Durasi serangan</dt><dd>' + d.durasi + '</dd>' +
-        '<dt>Faktor pencetus / pemicu</dt><dd>' + d.pemicu + '</dd>';
-    }
+    var modId = d.moduleId || 'sakit_kepala';
+    var activeModule = (typeof CLINICAL_MODULES !== 'undefined' && CLINICAL_MODULES[modId]) ? CLINICAL_MODULES[modId] : null;
+    var activeKb = activeModule && activeModule.kb ? activeModule.kb : (typeof KNOWLEDGE_BASE_SAKIT_KEPALA !== 'undefined' ? KNOWLEDGE_BASE_SAKIT_KEPALA : null);
+    var activeKamus = activeModule && activeModule.kamus ? activeModule.kamus : (typeof KAMUS_GEJALA !== 'undefined' ? KAMUS_GEJALA : {});
 
-    var rpd = document.getElementById('dt-rpd');
-    if (rpd) {
-      rpd.innerHTML = 
-        '<dt>Riwayat benturan kepala</dt><dd><span class="' + (d.cederaKepala.indexOf('Ya') !== -1 ? 'badge badge-danger' : '') + '">' + d.cederaKepala + '</span></dd>' +
-        '<dt>Screening Red Flag</dt><dd><span class="' + (d.redFlagGejala.indexOf('Tidak ada') === -1 ? 'badge badge-danger' : '') + '">' + d.redFlagGejala + '</span></dd>' +
-        '<dt>Riwayat penyakit dahulu</dt><dd>' + d.penyakitDahulu + '</dd>';
-    }
+    var dynamicSummaryWrap = document.getElementById('dynamic-summary-wrap');
+    var sakitKepalaSummaryWrap = document.getElementById('sakit-kepala-summary-wrap');
 
-    var rpk = document.getElementById('dt-rpk');
-    if (rpk) {
-      rpk.innerHTML = '<dt>Riwayat penyakit keluarga/sekitar</dt><dd>' + d.riwayatKeluarga + '</dd>';
-    }
+    if (modId === 'sakit_kepala' && !d.summaryPairs) {
+      if (sakitKepalaSummaryWrap) sakitKepalaSummaryWrap.style.display = '';
+      if (dynamicSummaryWrap) dynamicSummaryWrap.style.display = 'none';
+      if (kl) kl.innerHTML = '<span class="badge badge-neutral">' + (d.keluhanPenyerta || 'Tidak ada') + '</span>';
 
-    var sosial = document.getElementById('dt-sosial');
-    if (sosial) {
-      sosial.innerHTML = '<dt>Kebiasaan & gaya hidup</dt><dd>' + d.kebiasaan + '</dd>';
+      var rps = document.getElementById('dt-rps');
+      if (rps) {
+        rps.innerHTML = 
+          '<dt>Lokasi keluhan</dt><dd>' + d.lokasi + '</dd>' +
+          '<dt>Sensasi dirasakan</dt><dd>' + d.sensasi + '</dd>' +
+          '<dt>Tingkat keparahan</dt><dd>' + d.intensitas + '</dd>' +
+          '<dt>Cara onset muncul</dt><dd>' + d.onset + '</dd>' +
+          '<dt>Frekuensi</dt><dd>' + d.frekuensi + '</dd>' +
+          '<dt>Durasi serangan</dt><dd>' + d.durasi + '</dd>' +
+          '<dt>Faktor pencetus / pemicu</dt><dd>' + d.pemicu + '</dd>';
+      }
+
+      var rpd = document.getElementById('dt-rpd');
+      if (rpd) {
+        rpd.innerHTML = 
+          '<dt>Riwayat benturan kepala</dt><dd><span class="' + ((d.cederaKepala || '').indexOf('Ya') !== -1 ? 'badge badge-danger' : '') + '">' + d.cederaKepala + '</span></dd>' +
+          '<dt>Screening Red Flag</dt><dd><span class="' + ((d.redFlagGejala || '').indexOf('Tidak ada') === -1 ? 'badge badge-danger' : '') + '">' + d.redFlagGejala + '</span></dd>' +
+          '<dt>Riwayat penyakit dahulu</dt><dd>' + d.penyakitDahulu + '</dd>';
+      }
+
+      var rpk = document.getElementById('dt-rpk');
+      if (rpk) rpk.innerHTML = '<dt>Riwayat penyakit keluarga/sekitar</dt><dd>' + d.riwayatKeluarga + '</dd>';
+
+      var sosial = document.getElementById('dt-sosial');
+      if (sosial) sosial.innerHTML = '<dt>Kebiasaan & gaya hidup</dt><dd>' + d.kebiasaan + '</dd>';
+    } else {
+      if (sakitKepalaSummaryWrap) sakitKepalaSummaryWrap.style.display = 'none';
+      if (dynamicSummaryWrap) {
+        dynamicSummaryWrap.style.display = '';
+        var kvHtml = (d.summaryPairs || []).map(function (p) {
+          return '<dt>' + p.label + '</dt><dd>' + p.value + '</dd>';
+        }).join('');
+        if (d.sensitiveAnswers && d.sensitiveAnswers.length) {
+          kvHtml += d.sensitiveAnswers.map(function (s) {
+            return '<dt><span class="badge badge-warn">Privat (Dokter)</span> ' + s.label + '</dt><dd><b>' + s.value + '</b></dd>';
+          }).join('');
+        }
+        var dynKv = document.getElementById('dt-dynamic-kv');
+        if (dynKv) dynKv.innerHTML = kvHtml || '<dt>Status</dt><dd>Data anamnesis belum lengkap.</dd>';
+      }
+      var klWrap = document.getElementById('keluhan-lain-wrap');
+      if (klWrap) klWrap.style.display = 'none';
     }
 
     // Evaluasi CDSS Alert & Rekomendasi Diagnosis Banding
-    if (typeof KNOWLEDGE_BASE_SAKIT_KEPALA !== 'undefined') {
-      var rf = KNOWLEDGE_BASE_SAKIT_KEPALA.evaluasiRedFlag(d);
+    if (activeKb) {
+      var rf = activeKb.evaluasiRedFlag(d);
       var cdssAlert = document.getElementById('res-cds-alert');
       var headBadge = document.getElementById('head-triase-badge');
 
@@ -380,67 +609,97 @@
 
       var dxContainer = document.getElementById('res-cds-dx-list');
       if (dxContainer) {
-        var dxList = KNOWLEDGE_BASE_SAKIT_KEPALA.daftarDiagnosis;
+        var dxList = activeKb.daftarDiagnosis;
         var activeCodes = d.codes || [];
-        var AMBANG_SKOR_MINIMUM = 3; // Minimal skor 3
+        var MIN_INTI = 1;
+        var MIN_PENDUKUNG = 1;
 
-        // Evaluasi skor per diagnosis
         var evaluatedDx = dxList.map(function (item) {
-          var totalScore = 0;
-          var coreCount = 0;
+          var intiCount = 0;
+          var pendukungCount = 0;
+          var risikoCount = 0;
           var matchedCodes = [];
           var weights = item.weights || {};
 
           Object.keys(weights).forEach(function (code) {
             if (activeCodes.indexOf(code) !== -1) {
-              var bobot = weights[code];
-              totalScore += bobot;
-              if (bobot === 3) coreCount++;
+              var tingkat = weights[code];
+              if (tingkat === 3) intiCount++;
+              else if (tingkat === 2) pendukungCount++;
+              else if (tingkat === 1) risikoCount++;
               matchedCodes.push(code);
             }
           });
 
           var passRequired = true;
-          if (item.requiredCode && activeCodes.indexOf(item.requiredCode) === -1) {
+          if (item.requiredCodes && item.requiredCodes.length) {
+            passRequired = item.requiredCodes.some(function (rc) {
+              return activeCodes.indexOf(rc) !== -1;
+            });
+          } else if (item.requiredCode && activeCodes.indexOf(item.requiredCode) === -1) {
             passRequired = false;
           }
 
-          var pct = item.maxScore > 0 ? Math.round((totalScore / item.maxScore) * 100) : 0;
-          
+          var status = '-';
+          if (item.isExclusion) {
+            if (intiCount + pendukungCount + risikoCount >= 3) {
+              status = 'Pertimbangan';
+            }
+          } else if (passRequired) {
+            if (intiCount >= MIN_INTI && pendukungCount >= MIN_PENDUKUNG) {
+              status = 'MUNCUL';
+            } else if (intiCount >= 1) {
+              status = 'Pertimbangan';
+            }
+          }
+
+          var totalCriteria = Object.keys(weights).length;
+          var pct = totalCriteria > 0 ? Math.min(100, Math.round((matchedCodes.length / Math.min(totalCriteria, 8)) * 100)) : 0;
+
           var matchedLabels = matchedCodes.map(function (c) {
-            var label = (typeof KAMUS_GEJALA !== 'undefined' && KAMUS_GEJALA[c]) ? KAMUS_GEJALA[c] : c;
-            var b = weights[c] ? ' (bobot ' + weights[c] + ')' : '';
-            return label + b;
+            var label = activeKamus[c] ? activeKamus[c] : c;
+            var w = weights[c];
+            var tag = w === 3 ? 'Inti (I)' : w === 2 ? 'Pendukung (P)' : 'Risiko (R)';
+            return { label: label, tag: tag, weight: w };
+          }).sort(function (a, b) {
+            return b.weight - a.weight;
           });
 
-          // SYARAT 1: Skor >= 3 DAN memiliki setidaknya 1 kriteria berbobot 3 (coreCount >= 1)
-          var isEligible = (totalScore >= AMBANG_SKOR_MINIMUM) && 
-                           (coreCount >= 1) && 
-                           passRequired && 
-                           !item.isExclusion;
+          var sortKey = intiCount * 10000 + pendukungCount * 100 + risikoCount;
 
           return {
             id: item.id,
             name: item.name,
             icd: item.icd,
-            score: totalScore,
-            coreCount: coreCount,
-            maxScore: item.maxScore,
+            skdi: item.skdi,
+            notIn144: !!item.notIn144,
+            needsReferralNote: !!item.needsReferralNote,
+            intiCount: intiCount,
+            pendukungCount: pendukungCount,
+            risikoCount: risikoCount,
+            sortKey: sortKey,
+            status: status,
+            isExclusion: !!item.isExclusion,
+            passRequired: passRequired,
             percent: pct,
             matchedCodes: matchedCodes,
             matchedLabels: matchedLabels,
-            isEligible: isEligible,
             pxFisik: item.pxFisik,
             pxPenunjang: item.pxPenunjang
           };
         }).sort(function (a, b) {
-          return b.score !== a.score ? (b.score - a.score) : (b.percent - a.percent);
+          if (a.status !== b.status) {
+            if (a.status === 'MUNCUL') return -1;
+            if (b.status === 'MUNCUL') return 1;
+          }
+          return b.sortKey - a.sortKey;
         });
 
-        // Filter diagnosis yang lolos kriteria
-        var topDxList = evaluatedDx.filter(function (x) { return x.isEligible; });
+        var topDxList = evaluatedDx.filter(function (x) {
+          return x.status === 'MUNCUL' || x.status === 'Pertimbangan';
+        });
+        currentEvaluatedDx = topDxList;
 
-        // Setup Carousel State
         var currentSlideIdx = 0;
 
         function updateCarouselProgress() {
@@ -455,6 +714,7 @@
             if (barEl) barEl.style.width = '0%';
             if (prevBtn) prevBtn.disabled = true;
             if (nextBtn) nextBtn.disabled = true;
+            updateRekomendasiPemeriksaan(null);
             return;
           }
 
@@ -465,7 +725,6 @@
           if (prevBtn) prevBtn.disabled = currentSlideIdx === 0;
           if (nextBtn) nextBtn.disabled = currentSlideIdx === total - 1;
 
-          // Sinkronisasi rekomendasi pemeriksaan fisik & penunjang di kartu bawah
           updateRekomendasiPemeriksaan(topDxList[currentSlideIdx]);
         }
 
@@ -474,14 +733,14 @@
           if (pxFisikUl) {
             pxFisikUl.innerHTML = (diagnosisItem && diagnosisItem.pxFisik && diagnosisItem.pxFisik.length)
               ? diagnosisItem.pxFisik.map(function (pf) { return '<li><svg class="ic ic-sm"><use href="#i-check"/></svg>' + pf + '</li>'; }).join('')
-              : '<li><svg class="ic ic-sm"><use href="#i-info"/></svg>Belum ada data pemeriksaan fisik spesifik.</li>';
+              : '<li><svg class="ic ic-sm"><use href="#i-info"/></svg>Pemeriksaan fisik terarah sesuai standar PPK dokter umum (tidak dimodelkan di matriks keluhan ini).</li>';
           }
 
           var pxPenunjangUl = document.getElementById('res-px-penunjang');
           if (pxPenunjangUl) {
             pxPenunjangUl.innerHTML = (diagnosisItem && diagnosisItem.pxPenunjang && diagnosisItem.pxPenunjang.length)
               ? diagnosisItem.pxPenunjang.map(function (pp) { return '<li><svg class="ic ic-sm"><use href="#i-check"/></svg>' + pp + '</li>'; }).join('')
-              : '<li><svg class="ic ic-sm"><use href="#i-info"/></svg>Belum ada data penunjang spesifik.</li>';
+              : '<li><svg class="ic ic-sm"><use href="#i-info"/></svg>Pemeriksaan penunjang sesuai indikasi klinis dokter di FKTP.</li>';
           }
         }
 
@@ -490,7 +749,7 @@
             '<div class="dx-carousel-slide">' +
               '<div style="padding: 1.5rem; background: var(--surface, #fff); border: 1px dashed var(--line, #cbd5e1); border-radius: 8px; text-align: center;">' +
                 '<p style="color: var(--muted, #64748b); margin: 0; font-size: 0.9rem;">' +
-                  'Tidak ada diagnosis yang mencapai <b>skor minimum ≥ 3 dengan setidaknya 1 kriteria inti (bobot 3)</b> berdasarkan keluhan yang dilaporkan.' +
+                  'Belum ada diagnosis yang memenuhi kriteria <b>minimal 1 Inti (I) dan 1 Pendukung (P)</b> (atau <b>Pertimbangan</b>) berdasarkan keluhan yang dilaporkan.' +
                 '</p>' +
               '</div>' +
             '</div>';
@@ -498,11 +757,28 @@
         } else {
           dxContainer.innerHTML = topDxList.map(function (item, idx) {
             var isTop = idx === 0;
-            var badgeClass = item.percent >= 40 ? 'badge-info' : 'badge-warn';
-            var barClass = item.percent >= 40 ? '' : 'warn';
+            var isMuncul = item.status === 'MUNCUL';
+            var statusLabel = isMuncul
+              ? 'Kandidat Utama'
+              : (item.isExclusion ? 'Pertimbangan (Eksklusi)' : 'Pertimbangan');
+            var badgeClass = isMuncul ? 'badge-info' : 'badge-warn';
+            var barClass = isMuncul ? '' : 'warn';
 
-            var criteriaListHtml = item.matchedLabels.map(function (label) {
-              return '<li style="font-size:0.85rem; color:#475569; margin-bottom:4px; line-height:1.35;">✓ ' + label + '</li>';
+            var extraBadges = '';
+            if (item.skdi) extraBadges += ' · SKDI ' + item.skdi;
+            if (item.notIn144) extraBadges += ' · <span style="color:var(--warn)">Non-144</span>';
+
+            var referralNoteHtml = item.needsReferralNote
+              ? '<div class="alert alert-warn" style="padding:.55rem .8rem; margin-top:.25rem;"><svg class="ic ic-sm"><use href="#i-alert"/></svg><p class="xs"><b>Tingkat kemampuan 3B:</b> Pertimbangkan stabilisasi awal dan evaluasi/rujukan lanjut.</p></div>'
+              : '';
+
+            var criteriaListHtml = item.matchedLabels.map(function (m) {
+              var tagBg = m.weight === 3 ? 'var(--primary-50)' : m.weight === 2 ? 'var(--success-bg)' : 'var(--warn-bg)';
+              var tagColor = m.weight === 3 ? 'var(--primary-700)' : m.weight === 2 ? 'var(--success)' : 'var(--warn)';
+              return '<li style="font-size:0.85rem; color:#475569; margin-bottom:5px; line-height:1.35; display:flex; align-items:center; gap:0.4rem;">' +
+                '<span style="font-size:0.72rem; font-weight:700; padding:0.1rem 0.4rem; border-radius:4px; background:' + tagBg + '; color:' + tagColor + '; flex:none;">' + m.tag + '</span>' +
+                '<span>' + m.label + '</span>' +
+              '</li>';
             }).join('');
 
             return (
@@ -511,20 +787,27 @@
                   '<div class="dx-top">' +
                     '<div>' +
                       '<div class="dx-name" style="font-size:1.15rem; font-weight:700;">' + item.name + '</div>' +
-                      '<div class="dx-code">' + item.icd + '</div>' +
+                      '<div class="dx-code">' + item.icd + ' · Peringkat #' + (idx + 1) + extraBadges + '</div>' +
                     '</div>' +
-                    '<span class="badge ' + badgeClass + '" style="font-size:0.85rem; padding:0.3rem 0.75rem;">' +
-                      'Skor: ' + item.score + ' (' + item.percent + '%)' +
-                    '</span>' +
+                    '<div style="text-align:right;">' +
+                      '<span class="badge ' + badgeClass + '" style="font-size:0.82rem; padding:0.28rem 0.7rem;">' +
+                        statusLabel +
+                      '</span>' +
+                      '<div class="xs muted" style="margin-top:0.25rem; font-weight:600;">' +
+                        item.intiCount + ' Inti · ' + item.pendukungCount + ' Pendukung · ' + item.risikoCount + ' Risiko' +
+                      '</div>' +
+                    '</div>' +
                   '</div>' +
+
+                  referralNoteHtml +
 
                   '<div class="bar ' + barClass + '" style="height:10px; margin-top:0.6rem;"><i style="width:' + item.percent + '%"></i></div>' +
 
                   '<details style="margin-top:0.75rem; cursor:pointer;" open>' +
                     '<summary style="font-size:0.88rem; font-weight:700; color:var(--primary);">' +
-                      'Gejala Pendukung yang Cocok (' + item.matchedCodes.length + ' Gejala · Total Skor ' + item.score + ')' +
+                      'Kriteria yang Cocok (' + item.matchedCodes.length + ' Gejala)' +
                     '</summary>' +
-                    '<ul style="margin:0.5rem 0; padding-left:0.5rem; list-style:none;">' +
+                    '<ul style="margin:0.5rem 0; padding-left:0.25rem; list-style:none;">' +
                       criteriaListHtml +
                     '</ul>' +
                   '</details>' +
