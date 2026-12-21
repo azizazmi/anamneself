@@ -44,13 +44,23 @@
 
         <div class="page-head mb-2">
           <div>
-            <h1>Self-Anamnesis: Sakit Kepala</h1>
-            <p>Jawab sesuai kondisi Anda. Jika tidak yakin, pilih <b>“Tidak tahu”</b>.</p>
-            <p>Pilihlah gejala yang paling sesuai dengan apa yang Anda rasakan.</p>
+            <h1 id="wizard-title">Self-Anamnesis: Sakit Kepala</h1>
+            <p>Pilih keluhan utama Anda terlebih dahulu, lalu lengkapi gejala yang paling sesuai dengan apa yang Anda rasakan.</p>
           </div>
         </div>
 
-        <div class="stepper" aria-hidden="true">
+        <section class="card mb-2" id="keluhan-selector" style="padding:1rem 1.25rem;">
+          <div class="q" style="padding:0; border:0;">
+            <span class="label">Pilih keluhan utama Anda saat ini:</span>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="modul_keluhan" value="sakit_kepala" checked><span>Sakit kepala</span></label>
+              <label class="chip"><input type="radio" name="modul_keluhan" value="batuk"><span>Batuk</span></label>
+              <label class="chip"><input type="radio" name="modul_keluhan" value="diare"><span>Diare / BAB cair</span></label>
+            </div>
+          </div>
+        </section>
+
+        <div class="stepper" id="wizard-stepper" aria-hidden="true">
           <div class="s active"></div>
           <div class="s"></div>
           <div class="s"></div>
@@ -61,20 +71,10 @@
         </div>
         <div class="step-meta" id="step-meta">Langkah 1 dari 7: Keluhan Utama &amp; Screening Tanda Bahaya</div>
 
+        <div id="module-steps-container">
         <!-- LANGKAH 1: KELUHAN UTAMA & SCREENING RED FLAG -->
         <section class="step card active" data-step="1">
-          <div class="card-head"><h2><svg class="ic"><use href="#i-stetho"/></svg>Keluhan Utama</h2></div>
-
-          <div class="q">
-            <span class="label">Keluhan utama Anda saat ini:</span>
-            <div class="chips">
-              <label class="chip"><input type="radio" name="keluhan_utama" value="Sakit kepala"><span>Sakit kepala</span></label>
-            </div>
-          </div>
-
-          <div class="card-head" style="margin-top: 1.5rem; padding-top: 0.5rem;">
-            <h2><svg class="ic"><use href="#i-stetho"/></svg>Screening Tanda Bahaya</h2>
-          </div>
+          <div class="card-head"><h2><svg class="ic"><use href="#i-stetho"/></svg>Screening Tanda Bahaya</h2></div>
 
           <!-- Pertanyaan No. 1 Excel: Gate Trauma -->
           <div class="q">
@@ -222,7 +222,7 @@
           <div class="q">
             <span class="label">Selain sakit kepala, apakah Anda juga merasakan keluhan berikut? <span class="muted" style="font-weight:500">(boleh lebih dari satu)</span>:</span>
 
-            <div class="organ-title">Umum &amp; Sistemik</div>
+            <div class="organ-title">Umum</div>
             <div class="chips">
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN01" value="PEN01"><span>Demam</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN19" value="PEN19"><span>Lemas, lesu, atau mudah lelah</span></label>
@@ -230,25 +230,28 @@
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN25" value="PEN25"><span>Keringat dingin</span></label>
             </div>
 
-            <div class="organ-title">Mata &amp; Penglihatan</div>
+            <div class="organ-title">Pernapasan</div>
+            <div class="chips">
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN03" value="PEN03"><span>Batuk</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN22" value="PEN22"><span>Sesak atau napas pendek</span></label>
+            </div>
+
+            <div class="organ-title">THT</div>
+            <div class="chips">
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN04" value="PEN04"><span>Bersin</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN05" value="PEN05"><span>Pilek / hidung meler</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN06" value="PEN06"><span>Sakit tenggorokan atau nyeri menelan</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN28" value="PEN28"><span>Telinga berdenging atau pendengaran menurun</span></label>
+            </div>
+
+            <div class="organ-title">Mata</div>
             <div class="chips">
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN11" value="PEN11"><span>Sensitif terhadap cahaya</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN13" value="PEN13"><span>Gangguan penglihatan sebelum nyeri muncul</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN14" value="PEN14"><span>Penglihatan dekat kabur</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN15" value="PEN15"><span>Penglihatan jauh kabur</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN16" value="PEN16"><span>Penglihatan kabur atau terdistorsi (jarak tidak jelas)</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN17" value="PEN17"><span>Mata cepat lelah, berair, atau perih</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN18" value="PEN18"><span>Sering memicingkan mata atau memiringkan kepala</span></label>
-            </div>
-
-            <div class="organ-title">Telinga, Hidung &amp; Pernapasan (THT)</div>
-            <div class="chips">
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN28" value="PEN28"><span>Telinga berdenging atau pendengaran menurun</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN04" value="PEN04"><span>Bersin</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN05" value="PEN05"><span>Pilek / hidung meler</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN06" value="PEN06"><span>Sakit tenggorokan atau nyeri menelan</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN03" value="PEN03"><span>Batuk</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN22" value="PEN22"><span>Sesak atau napas pendek</span></label>
             </div>
 
             <div class="organ-title">Pencernaan</div>
@@ -260,18 +263,39 @@
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN32" value="PEN32"><span>Nafsu makan menurun</span></label>
             </div>
 
-            <div class="organ-title">Saraf, Otot, Sirkulasi &amp; Mental</div>
+            <div class="organ-title">Kardiovaskular</div>
             <div class="chips">
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN12" value="PEN12"><span>Sensitif terhadap suara</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN02" value="PEN02"><span>Nyeri otot atau sendi</span></label>
-              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN29" value="PEN29"><span>Leher kaku</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN26" value="PEN26"><span>Jantung berdebar</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN30" value="PEN30"><span>Nyeri dada</span></label>
+            </div>
+
+            <div class="organ-title">Hematologi</div>
+            <div class="chips">
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN20" value="PEN20"><span>Pucat</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN31" value="PEN31"><span>Bintik merah, mimisan, atau gusi berdarah</span></label>
+            </div>
+
+            <div class="organ-title">Muskuloskeletal</div>
+            <div class="chips">
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN02" value="PEN02"><span>Nyeri otot atau sendi</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN29" value="PEN29"><span>Leher kaku</span></label>
+            </div>
+
+            <div class="organ-title">Saraf</div>
+            <div class="chips">
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN12" value="PEN12"><span>Sensitif terhadap suara</span></label>
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN13" value="PEN13"><span>Gangguan penglihatan sebelum nyeri muncul</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN23" value="PEN23"><span>Gemetar</span></label>
+            </div>
+
+            <div class="organ-title">Mental dan kognitif</div>
+            <div class="chips">
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN21" value="PEN21"><span>Sulit berkonsentrasi</span></label>
               <label class="chip"><input type="checkbox" name="penyerta" data-code="PEN27" value="PEN27"><span>Gelisah</span></label>
+            </div>
+
+            <div class="chips" style="margin-top: 1rem;">
+              <label class="chip"><input type="checkbox" name="penyerta" data-code="NONE" value="Tidak ada"><span>Tidak ada</span></label>
             </div>
           </div>
 
@@ -348,17 +372,18 @@
             <button type="button" class="btn btn-primary" data-next>Tinjau jawaban <svg class="ic"><use href="#i-arrow"/></svg></button>
           </div>
         </section>
+        </div>
 
-        <!-- LANGKAH 7: TINJAU & KIRIM -->
-        <section class="step card" data-step="7">
+        <!-- LANGKAH TINJAU & KIRIM (BERLAKU UNTUK SEMUA KELUHAN) -->
+        <section class="step card" data-step="review" id="step-review">
           <div class="card-head"><h2><svg class="ic"><use href="#i-check"/></svg>Tinjau Jawaban Anda</h2></div>
           <p class="small mb-2">Periksa kembali ringkasan jawaban sebelum dikirimkan ke dokter.</p>
 
           <div class="review" id="review"></div>
 
-          <div class="alert alert-warn mt-2">
+          <div class="alert alert-warn mt-2" id="review-redflag-note">
             <svg class="ic"><use href="#i-alert"/></svg>
-            <p class="small"><b>Peringatan Tanda Bahaya:</b> Bila sakit kepala terasa seperti "petir mendadak" (sangat hebat), disertai kelemahan separuh anggota gerak, bicara pelo, atau demam tinggi kaku kuduk, segera tuju IGD terdekat.</p>
+            <p class="small"><b>Peringatan Tanda Bahaya:</b> Bila mengalami sesak napas berat, penurunan kesadaran, kejang, leher kaku disertai demam, dehidrasi berat, atau nyeri kepala seperti "petir mendadak", segera tuju IGD terdekat.</p>
           </div>
 
           <label class="check mt-2">
@@ -384,6 +409,7 @@
 </nav>
 
 <script src="clinical-data.js"></script>
+<script src="clinical-data-modules.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
