@@ -81,17 +81,17 @@
               </thead>
               <tbody>
                 <!-- Baris Pasien A -->
-                <tr>
+                <tr data-status="selesai">
                   <td>
                     <div class="user-chip">
                       <div class="avatar">SA</div>
                       <div><b>Pasien Sintetis A</b><div class="xs muted">34 th · L · 09.30</div></div>
                     </div>
                   </td>
-                  <td id="dash-keluhan">Sakit kepala</td>
-                  <td id="dash-organ">Sistem Syaraf</td>
-                  <td><span class="badge badge-success">Selesai</span></td>
-                  <td id="dash-prioritas"><span class="badge badge-neutral">Rutin</span></td>
+                  <td id="dash-keluhan" data-label="Keluhan">Sakit kepala</td>
+                  <td id="dash-organ" data-label="Sistem organ">Sistem Saraf</td>
+                  <td data-label="Anamnesis"><span class="badge badge-success">Selesai</span></td>
+                  <td id="dash-prioritas" data-label="Prioritas"><span class="badge badge-neutral">Rutin</span></td>
                   <td><a href="ringkasan.html" class="btn btn-outline btn-sm">Lihat ringkasan</a></td>
                 </tr>
                 <tr data-status="selesai">
@@ -169,6 +169,7 @@
   <a href="login.html"><svg class="ic"><use href="#i-logout"/></svg>Keluar</a>
 </nav>
 <script src="clinical-data.js"></script>
+<script src="clinical-data-modules.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
