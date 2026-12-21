@@ -100,7 +100,10 @@ const KAMUS_GEJALA = {
   "PEN29": "Leher kaku",
   "PEN30": "Nyeri dada",
   "PEN31": "Bintik merah / mimisan",
-  "PEN32": "Nafsu makan menurun"
+  "PEN32": "Nafsu makan menurun",
+  "RF01": "Kelemahan satu sisi, bicara pelo, penglihatan ganda, kesemutan sekitar mulut, atau wajah mencong",
+  "RF02": "Penurunan kesadaran atau kejang",
+  "RF03": "Leher kaku disertai demam"
 };
 
 /* ---------- 2. Knowledge Base & 15 Diagnosis PPK FKTP ---------- */
@@ -108,41 +111,50 @@ const KNOWLEDGE_BASE_SAKIT_KEPALA = {
   // Evaluasi Triase & Red Flag
   evaluasiRedFlag: function (d) {
     var codes = d.codes || [];
-    var isTrauma = d.isTraumaGate || codes.indexOf('ONS06') !== -1;
+    var isTrauma = d.isTraumaGate || codes.indexOf('ONS06') !== -1 || codes.indexOf('RPD07') !== -1;
     var isRF01 = codes.indexOf('RF01') !== -1;
     var isRF02 = codes.indexOf('RF02') !== -1;
     var isRF03 = codes.indexOf('RF03') !== -1 || (codes.indexOf('PEN01') !== -1 && codes.indexOf('PEN29') !== -1);
     var isThunderclap = codes.indexOf('INT04') !== -1;
 
+    var messages = [];
     if (isTrauma) {
-      return {
-        isRedFlag: true,
-        badge: "Red flag / Trauma",
-        title: "Tanda Bahaya: Riwayat Benturan / Trauma Kepala (Gate Trauma)",
-        desc: "Pasien memiliki riwayat benturan atau cedera kepala dalam beberapa hari terakhir. Pasien masuk jalur trauma kepala untuk evaluasi tanda fraktur basis cranii, peningkatan TIK, atau perdarahan intrakranial."
-      };
+      messages.push("Riwayat benturan/cedera kepala atau leher (ONS06/RPD07) — aktifkan jalur trauma kepala.");
+    }
+    if (isThunderclap) {
+      messages.push("Nyeri kepala terhebat yang pernah dirasakan (INT04).");
+    }
+    if (isRF01) {
+      messages.push("Defisit neurologis fokal: kelemahan satu sisi, bicara pelo, penglihatan ganda, kesemutan sekitar mulut, atau wajah mencong (RF01).");
+    }
+    if (isRF02) {
+      messages.push("Penurunan kesadaran atau kejang (RF02).");
+    }
+    if (isRF03) {
+      messages.push("Demam disertai leher kaku (RF03 / curiga meningitis).");
     }
 
-    if (isRF01 || isRF02 || isRF03 || isThunderclap) {
-      var details = [];
-      if (isRF01) details.push("Defisit neurologis fokal");
-      if (isRF02) details.push("Penurunan kesadaran atau kejang");
-      if (isRF03) details.push("Kaku kuduk disertai demam");
-      if (isThunderclap) details.push("Nyeri kepala mendadak sangat hebat");
-
+    if (messages.length > 0) {
+      var hasRedFlag = isRF01 || isRF02 || isRF03 || isThunderclap;
       return {
         isRedFlag: true,
-        badge: "Red flag / Gawat",
-        title: "Tanda Bahaya: Terdeteksi Red Flag Neurologis Akut",
-        desc: "Ditemukan tanda bahaya: " + details.join(', ') + ". Diindikasikan evaluasi segera dan stabilisasi/rujukan gawat darurat."
+        isTraumaGate: isTrauma,
+        hasEmergencyRedFlag: hasRedFlag,
+        badge: hasRedFlag ? "Red flag / Rujuk Segera" : "Jalur Trauma Kepala",
+        title: hasRedFlag
+          ? "PERINGATAN, Rujuk Segera: Terdeteksi Tanda Bahaya (Red Flag)"
+          : "Jalur Trauma Kepala Aktif (Gate Trauma)",
+        desc: messages.join(" ") + " Red flag dan gate trauma tidak diikutsertakan dalam perhitungan skor diagnosis banding."
       };
     }
 
     return {
       isRedFlag: false,
+      isTraumaGate: false,
+      hasEmergencyRedFlag: false,
       badge: "Triase Terkendali",
       title: "Status Triase Terkendali",
-      desc: "Tidak terdeteksi tanda bahaya trauma akut atau kegawatan sekunder mayor pada screening awal. Pemeriksaan dapat berjalan sesuai alur rawat jalan FKTP."
+      desc: "Tidak terdeteksi tanda bahaya trauma akut atau red flag neurologis pada screening awal. Pemeriksaan dapat berjalan sesuai alur rawat jalan FKTP."
     };
   },
 
@@ -363,7 +375,7 @@ const KNOWLEDGE_BASE_SAKIT_KEPALA = {
       no: 10,
       kategori: "Hematologi",
       name: "Anemia Defisiensi Besi",
-      icd: "ICD-10 · D50 / 280",
+      icd: "ICD-10 · D50 (PDF: 280)",
       skdi: "4A",
       maxScore: 16,
       weights: {
@@ -516,5 +528,12 @@ const KNOWLEDGE_BASE_SAKIT_KEPALA = {
       ],
       microcopy: "Fisik: Suhu >37.5 C, mukosa hidung hiperemis/sekret serosa, faring hiperemis, suara napas vesikuler bersih. Penunjang: Klinis murni (tidak perlu lab rutin)."
     }
+  ],
+  belumTersintesis: [
+    { no: 26, name: "Mabuk perjalanan", jalur: "Tanpa demam" },
+    { no: 28, name: "Rhinitis akut", jalur: "Dengan demam" },
+    { no: 29, name: "Rhinitis vasomotor", jalur: "Tanpa demam" },
+    { no: 30, name: "Rhinitis alergika", jalur: "Tanpa demam" },
+    { no: 36, name: "Tonsilitis", jalur: "Dengan demam" }
   ]
 };
