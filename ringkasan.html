@@ -64,7 +64,7 @@
 
       <div class="alert alert-info">
         <svg class="ic"><use href="#i-shield"/></svg>
-        <p class="small"><b>Sistem Pendukung Keputusan Klinis (CDSS):</b> Ringkasan butir gejala, persentase kesesuaian diagnosis, serta rekomendasi pemeriksaan di bawah ini disusun otomatis berdasarkan Matriks PPK 144 FKTP. Seluruh hasil <b>wajib diverifikasi oleh dokter pemeriksa</b>.</p>
+        <p class="small"><b>Sistem Pendukung Keputusan Klinis (CDSS):</b> Ringkasan butir gejala, peringkat kemungkinan diagnosis (Inti/Pendukung/Risiko), serta rekomendasi pemeriksaan di bawah ini disusun otomatis berdasarkan Matriks PPK 144 FKTP. Seluruh hasil <b>wajib diverifikasi oleh dokter pemeriksa</b>.</p>
       </div>
 
       <!-- KONTEN UTAMA MENGALIR KE BAWAH -->
@@ -84,7 +84,7 @@
             </div>
           </div>
 
-          <div>
+          <div id="keluhan-lain-wrap">
             <div class="sec-title" style="margin-bottom: 0.5rem;">
               <svg class="ic ic-sm"><use href="#i-stetho"/></svg>
               Keluhan Penyerta Sistem Organ
@@ -95,8 +95,14 @@
           </div>
         </section>
 
-        <!-- 2. Grid Dua Kolom untuk Anamnesis Lanjutan -->
-        <div class="anamnesis-grid">
+        <!-- Ringkasan Dinamis untuk Modul Batuk / Diare -->
+        <section class="card" id="dynamic-summary-wrap" style="display:none;">
+          <div class="sec-title"><svg class="ic ic-sm"><use href="#i-activity"/></svg>Detail Hasil Anamnesis Pasien</div>
+          <dl class="kv" id="dt-dynamic-kv"></dl>
+        </section>
+
+        <!-- 2. Grid Dua Kolom untuk Anamnesis Lanjutan (Sakit Kepala) -->
+        <div class="anamnesis-grid" id="sakit-kepala-summary-wrap">
           
           <!-- Karakteristik Sakit Kepala (Sacred Seven) -->
           <section class="card">
@@ -164,12 +170,12 @@
         <!-- ================= BAGIAN 2: CDSS & REKOMENDASI KLINIS DOKTER ================= -->
         
         <!-- Banner Triase / Red Flag Status -->
-        <!-- <section class="card" id="res-cds-alert" style="border-color:var(--teal)">
+        <section class="card" id="res-cds-alert" style="border-color:var(--teal)">
           <div class="sec-title" style="color:var(--teal)">
             <svg class="ic ic-sm"><use href="#i-shield"/></svg>Status Triase Terkendali
           </div>
-          <p class="small">Tidak terdeteksi tanda bahaya trauma akut atau tanda bahaya sekunder darurat. Pemeriksaan klinis dapat berjalan sesuai urutan antrean.</p>
-        </section> -->
+          <p class="small">Tidak terdeteksi tanda bahaya trauma akut atau red flag neurologis pada screening awal. Pemeriksaan dapat berjalan sesuai alur rawat jalan FKTP.</p>
+        </section>
 
         <!-- Kemungkinan Diagnosis: Carousel / Slider Fokus -->
         <section class="card">
@@ -203,7 +209,7 @@
 
           <p class="rule-note mt-2">
             <svg class="ic ic-sm"><use href="#i-info"/></svg>
-            <span>Hanya menampilkan diagnosis dengan skor ≥ 3 yang memiliki setidaknya 1 kriteria inti (bobot 3) berdasarkan pembobotan Matriks PPK FKTP. Keputusan diagnosis akhir tetap menjadi wewenang dokter.</span>
+            <span><b>Aturan Peringkat:</b> Diagnosis berstatus <b>Kandidat Utama</b> memenuhi minimal 1 kriteria Inti (I) dan 1 Pendukung (P) serta syarat wajib modul (demam/PEN01 untuk infeksi tertentu, batuk ≥ 2 minggu untuk TB, diare &gt; 1 bulan untuk HIV, diare &gt; 2 minggu untuk malabsorbsi), diurutkan berdasarkan jumlah Inti, lalu Pendukung, lalu Risiko. Diagnosis dengan Inti ≥ 1 namun belum lengkap atau Gangguan Somatoform (eksklusi, ≥ 3 kriteria) tampil sebagai <b>Pertimbangan</b>. Red flag &amp; gate trauma tidak ikut diskoring.</span>
           </p>
         </section>
 
@@ -250,6 +256,7 @@
 </nav>
 
 <script src="clinical-data.js"></script>
+<script src="clinical-data-modules.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
