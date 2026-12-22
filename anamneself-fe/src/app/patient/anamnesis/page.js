@@ -1,34 +1,63 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
 import { CLINICAL_MODULES } from '@/lib/clinicalDataModules';
 import { SAKIT_KEPALA_STEPS } from '@/lib/sakitKepalaSteps';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+import { API_URL, getInitials, getStoredUser } from '@/lib/authClient';
 
 function getAllOptions(q) {
   const opts = [];
-  if (q.groups) {
-    q.groups.forEach((g) => g.options.forEach((o) => opts.push(o)));
-  }
-  if (q.options) {
-    q.options.forEach((o) => opts.push(o));
-  }
+  if (q.groups) q.groups.forEach((g) => g.options.forEach((o) => opts.push(o)));
+  if (q.options) q.options.forEach((o) => opts.push(o));
   return opts;
+}
+
+function renderQuestionLabel(label) {
+  const marker = '(boleh lebih dari satu)';
+  const idx = label.indexOf(marker);
+  if (idx === -1) return label;
+  return (
+    <>
+      {label.slice(0, idx)}
+      <span className="muted" style={{ fontWeight: 500 }}>
+        {marker}
+      </span>
+      {label.slice(idx + marker.length)}
+    </>
+  );
 }
 
 export default function AnamnesisWizardPage() {
   const router = useRouter();
+  const [user, setUser] = useState(null);
+  const [complaints, setComplaints] = useState([]);
   const [moduleId, setModuleId] = useState('sakit_kepala');
   const [curStep, setCurStep] = useState(0);
-  // answers: { [questionName]: string[] } (stores selected option codes; for NONE/exclusive, stores 'NONE' or option.code)
   const [answers, setAnswers] = useState({});
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    const stored = getStoredUser();
+    if (!stored?.id) {
+      router.replace('/login');
+      return;
+    }
+    setUser(stored);
+
+    fetch(`${API_URL}/diseases/complaints`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setComplaints(json.data);
+        }
+      })
+      .catch((err) => console.error('Gagal memuat daftar keluhan:', err));
+  }, [router]);
 
   const activeModule = CLINICAL_MODULES[moduleId] || CLINICAL_MODULES.sakit_kepala;
   const steps = useMemo(() => {
@@ -36,20 +65,15 @@ export default function AnamnesisWizardPage() {
     return activeModule?.steps || [];
   }, [moduleId, activeModule]);
 
-  const totalSteps = steps.length + 1; // +1 for Review step
+  const totalSteps = steps.length + 1;
   const isReviewStep = curStep === steps.length;
-  const stepTitles = [
-    ...steps.map((s) => s.title),
-    'Tinjau Jawaban Anda',
-  ];
+  const stepTitles = [...steps.map((s) => s.title), 'Tinjau Jawaban Anda'];
 
-  // Collect all currently selected codes across visible questions
   const allSelectedCodes = useMemo(() => {
     const codes = [];
     steps.forEach((st) => {
       st.questions.forEach((q) => {
-        if (q.showIfCode && !codes.includes(q.showIfCode)) {
-          // Check raw answers in case order matters
+        if (q.showIfCode) {
           const hasTrigger = Object.values(answers).some((arr) => arr.includes(q.showIfCode));
           if (!hasTrigger) return;
         }
@@ -81,7 +105,6 @@ export default function AnamnesisWizardPage() {
       return;
     }
 
-    // Checkbox logic
     const isExclusive = !!opt.exclusive || opt.code === 'NONE' || opt.code === 'PRE12';
     const allOpts = getAllOptions(q);
     const isCurrentlyChecked = current.includes(opt.code);
@@ -97,7 +120,6 @@ export default function AnamnesisWizardPage() {
         .map((o) => o.code);
       next = [...current.filter((c) => !exclusiveCodes.includes(c)), opt.code];
 
-      // Handle mutexPairs (e.g. KEB03 vs KEB04, BAB01 vs BAB02)
       if (q.mutexPairs) {
         q.mutexPairs.forEach((pair) => {
           if (pair.includes(opt.code)) {
@@ -166,7 +188,6 @@ export default function AnamnesisWizardPage() {
       };
     }
 
-    // Batuk atau Diare
     const summaryPairs = [];
     const sensitiveAnswers = [];
     let rfTexts = [];
@@ -185,9 +206,7 @@ export default function AnamnesisWizardPage() {
 
         if (q.isSensitive) {
           const sel = (answers[q.name] || []).filter((c) => c !== 'NONE');
-          if (sel.length > 0) {
-            sensitiveAnswers.push({ label: cleanLabel, value: valText });
-          }
+          if (sel.length > 0) sensitiveAnswers.push({ label: cleanLabel, value: valText });
         } else {
           if (q.redFlagCodes) {
             const sel = (answers[q.name] || []).filter((c) => c !== 'NONE');
@@ -214,32 +233,35 @@ export default function AnamnesisWizardPage() {
   };
 
   const persistSessionToDb = async (payload) => {
-    try {
-      const user = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
-      const res = await fetch(`${API_URL}/anamnesis/submit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          complaint_slug: payload.moduleId.replace(/_/g, '-'),
-          patient_id: user?.id || null,
-          selected_codes: payload.codes,
-          unknown_codes: [],
-          summary_text: JSON.stringify(payload),
-        }),
-      });
-      const json = await res.json();
-      if (json?.success && json.data?.id) {
-        localStorage.setItem('anamneself_last_session_id', json.data.id);
-      }
-    } catch (err) {
-      console.error('Gagal menyimpan sesi ke backend:', err);
+    const matchedComplaint = complaints.find(
+      (c) => c.slug.replace(/-/g, '_') === payload.moduleId
+    );
+    const res = await fetch(`${API_URL}/anamnesis/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        complaint_id: matchedComplaint?.id || undefined,
+        complaint_slug: payload.moduleId.replace(/_/g, '-'),
+        patient_id: user?.id || null,
+        selected_codes: payload.codes,
+        unknown_codes: [],
+        summary_text: JSON.stringify(payload),
+      }),
+    });
+    const json = await res.json();
+    if (json?.success && json.data?.id) {
+      localStorage.setItem('anamneself_last_session_id', json.data.id);
     }
   };
 
   const triggerRedFlagRedirect = async () => {
     const payload = buildPatientPayload();
     localStorage.setItem('anamneself_data', JSON.stringify(payload));
-    await persistSessionToDb(payload);
+    try {
+      await persistSessionToDb(payload);
+    } catch (err) {
+      console.error('Gagal menyimpan sesi red flag:', err);
+    }
     router.push('/patient/redflag-warning');
   };
 
@@ -290,11 +312,16 @@ export default function AnamnesisWizardPage() {
       return;
     }
     setSubmitting(true);
-    const payload = buildPatientPayload();
-    localStorage.setItem('anamneself_data', JSON.stringify(payload));
-    await persistSessionToDb(payload);
-    setSubmitting(false);
-    router.push('/patient');
+    try {
+      const payload = buildPatientPayload();
+      localStorage.setItem('anamneself_data', JSON.stringify(payload));
+      await persistSessionToDb(payload);
+      router.push('/patient');
+    } catch (err) {
+      alert('Gagal mengirim anamnesis: ' + err.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const reviewRows = useMemo(() => {
@@ -318,12 +345,33 @@ export default function AnamnesisWizardPage() {
         ['Kebiasaan Sehari-hari', d.kebiasaan],
       ];
     }
-    const rows = [['Keluhan Utama', d.keluhanUtama], ...(d.summaryPairs || []).map((p) => [p.label, p.value])];
+    const rows = [
+      ['Keluhan Utama', d.keluhanUtama],
+      ...(d.summaryPairs || []).map((p) => [p.label, p.value]),
+    ];
     if (d.sensitiveAnswers?.length) {
-      rows.push(['Riwayat Sensitif (Opsional)', 'Tercatat (hanya ditampilkan kepada dokter pemeriksa)']);
+      rows.push([
+        'Riwayat Sensitif (Opsional)',
+        'Tercatat (hanya ditampilkan kepada dokter pemeriksa)',
+      ]);
     }
     return rows;
   }, [isReviewStep, moduleId, answers]);
+
+  if (!user) return null;
+
+  const initials = getInitials(user.full_name, 'PS');
+  const complaintOptions =
+    complaints.length > 0
+      ? complaints.map((c) => ({
+          id: c.slug.replace(/-/g, '_'),
+          label: c.title,
+        }))
+      : [
+          { id: 'sakit_kepala', label: 'Sakit Kepala' },
+          { id: 'batuk', label: 'Batuk' },
+          { id: 'diare', label: 'Diare' },
+        ];
 
   const navItems = [
     { href: '/patient', label: 'Beranda', icon: 'home' },
@@ -346,13 +394,14 @@ export default function AnamnesisWizardPage() {
       portalLabel="Portal Pasien"
       navItems={navItems}
       bottomNavItems={bottomNavItems}
+      user={{ initials, name: user.full_name, sub: user.email }}
       topbarCenter={
         <Link href="/patient" className="btn btn-ghost btn-sm">
           <Icon name="back" className="ic ic-sm" />
           Kembali
         </Link>
       }
-      topbarRight={<div className="avatar">SA</div>}
+      topbarRight={<div className="avatar">{initials}</div>}
     >
       <div className="wizard" data-wizard>
         <div className="page-head mb-2">
@@ -369,11 +418,7 @@ export default function AnamnesisWizardPage() {
           <div className="q" style={{ padding: 0, border: 0 }}>
             <span className="label">Pilih keluhan utama Anda saat ini:</span>
             <div className="chips">
-              {[
-                { id: 'sakit_kepala', label: 'Sakit kepala' },
-                { id: 'batuk', label: 'Batuk' },
-                { id: 'diare', label: 'Diare / BAB cair' },
-              ].map((m) => (
+              {complaintOptions.map((m) => (
                 <label className="chip" key={m.id}>
                   <input
                     type="radio"
@@ -418,7 +463,7 @@ export default function AnamnesisWizardPage() {
               const selected = answers[q.name] || [];
               return (
                 <div className="q" key={q.id}>
-                  <span className="label">{q.label}</span>
+                  <span className="label">{renderQuestionLabel(q.label)}</span>
                   {q.isSensitive && (
                     <div className="alert alert-info mb-1" style={{ padding: '.6rem .85rem' }}>
                       <Icon name="shield" className="ic ic-sm" />

@@ -1,50 +1,63 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+import { API_URL, getInitials, getStoredUser, setStoredUser } from '@/lib/authClient';
 
 export default function PatientDashboardPage() {
+  const router = useRouter();
   const [user, setUser] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [profileForm, setProfileForm] = useState({ full_name: '', phone: '', gender: 'L', birth_date: '' });
+  const [profileForm, setProfileForm] = useState({
+    full_name: '',
+    phone: '',
+    gender: 'L',
+    birth_date: '',
+  });
   const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
+    const stored = getStoredUser();
+    if (!stored?.id) {
+      router.replace('/login');
+      return;
+    }
+
     const loadPatientData = async () => {
       try {
-        const savedUser = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
-        if (savedUser) {
-          setUser(savedUser);
-          setProfileForm({
-            full_name: savedUser.full_name || '',
-            phone: savedUser.phone || '',
-            gender: savedUser.gender || 'L',
-            birth_date: savedUser.birth_date || '',
-          });
-        }
+        // Refresh user profile from DB
+        const uRes = await fetch(`${API_URL}/auth/users/${stored.id}`);
+        const uJson = await uRes.json();
+        const activeUser = uJson?.success && uJson.data ? uJson.data : stored;
+        setUser(activeUser);
+        setStoredUser(activeUser);
+        setProfileForm({
+          full_name: activeUser.full_name || '',
+          phone: activeUser.phone || '',
+          gender: activeUser.gender || 'L',
+          birth_date: activeUser.birth_date || '',
+        });
 
-        const url = savedUser?.id
-          ? `${API_URL}/anamnesis?patient_id=${savedUser.id}`
-          : `${API_URL}/anamnesis`;
-        const res = await fetch(url);
-        const json = await res.json();
-        if (json?.success && Array.isArray(json.data)) {
-          setSessions(json.data);
+        // Fetch patient's anamnesis sessions from DB
+        const sRes = await fetch(`${API_URL}/anamnesis?patient_id=${activeUser.id}`);
+        const sJson = await sRes.json();
+        if (sJson?.success && Array.isArray(sJson.data)) {
+          setSessions(sJson.data);
         }
       } catch (err) {
-        console.error('Gagal memuat riwayat anamnesis:', err);
+        console.error('Gagal memuat data pasien:', err);
       } finally {
         setLoading(false);
       }
     };
+
     loadPatientData();
-  }, []);
+  }, [router]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -59,7 +72,7 @@ export default function PatientDashboardPage() {
       const json = await res.json();
       if (json?.success && json.data) {
         setUser(json.data);
-        localStorage.setItem('anamneself_user', JSON.stringify(json.data));
+        setStoredUser(json.data);
         setEditingProfile(false);
       }
     } finally {
@@ -67,17 +80,18 @@ export default function PatientDashboardPage() {
     }
   };
 
-  const displayName = user?.full_name || 'Pasien Sintetis A';
-  const initials =
-    displayName
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0].toUpperCase())
-      .join('') || 'SA';
+  if (!user) return null;
 
+  const displayName = user.full_name;
+  const initials = getInitials(displayName, 'PS');
   const hasSubmitted = sessions.length > 0;
   const latestSession = sessions[0] || null;
+  const todayLabel = new Date().toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   const navItems = [
     { href: '/patient', label: 'Beranda', icon: 'home', active: true },
@@ -107,24 +121,19 @@ export default function PatientDashboardPage() {
       user={{
         initials,
         name: displayName,
-        sub: user?.email || 'No. RM: DEMO-0001',
+        sub: user.email,
       }}
       topbarCenter={
         <div className="page-hello">
-          <span className="muted small">Portal Pasien · Klinik Pratama Firdaus</span>
+          <span className="muted small">{todayLabel}</span>
         </div>
       }
     >
       <div className="page-head">
         <div>
-          <h1>Halo, {displayName} 👋</h1>
+          <h1>Halo, {displayName}</h1>
           <p>Siapkan kunjungan Anda dengan mengisi anamnesis lebih awal.</p>
         </div>
-        {!user && (
-          <Link href="/login" className="btn btn-outline btn-sm">
-            Masuk / Daftar Akun
-          </Link>
-        )}
       </div>
 
       <section className="hero">
@@ -138,25 +147,21 @@ export default function PatientDashboardPage() {
             }}
           >
             <Icon name="calendar" className="ic ic-sm" />
-            Kunjungan mendatang
+            Pra-Konsultasi Digital
           </span>
           <h2 className="mt-1">Isi self-anamnesis sebelum konsultasi</h2>
           <p>
-            Hanya sekitar 5 menit. Jawaban Anda membantu dokter memahami keluhan sebelum Anda masuk
-            ruang periksa.
+            Hanya sekitar 5 menit. Jawaban Anda langsung tersimpan dan membantu dokter memahami
+            keluhan sebelum Anda masuk ruang periksa.
           </p>
           <div className="hero-meta">
             <span>
               <Icon name="calendar" className="ic ic-sm" />
-              Senin, 26 Okt 2026 · 09.30
+              {todayLabel}
             </span>
             <span>
-              <Icon name="stetho" className="ic ic-sm" />
-              dr. Hayyu Nur Fathimah Hadi (Dokter Umum)
-            </span>
-            <span>
-              <Icon name="home" className="ic ic-sm" />
-              Klinik Pratama Rawat Inap Firdaus Unit II
+              <Icon name="user" className="ic ic-sm" />
+              {user.email}
             </span>
           </div>
         </div>
@@ -177,7 +182,7 @@ export default function PatientDashboardPage() {
                 : latestSession
                 ? latestSession.status === 'completed'
                   ? 'Diverifikasi'
-                  : 'Sudah dikirim'
+                  : 'Menunggu Dokter'
                 : 'Belum diisi'}
             </b>
             <span>Status anamnesis terakhir</span>
@@ -281,15 +286,13 @@ export default function PatientDashboardPage() {
               <Icon name="user" />
               Profil &amp; Privasi
             </h2>
-            {user?.id && (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setEditingProfile(!editingProfile)}
-              >
-                {editingProfile ? 'Batal' : 'Ubah Profil'}
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setEditingProfile(!editingProfile)}
+            >
+              {editingProfile ? 'Batal' : 'Ubah Profil'}
+            </button>
           </div>
 
           {editingProfile ? (
@@ -339,15 +342,22 @@ export default function PatientDashboardPage() {
             </form>
           ) : (
             <>
-              <p className="small">
-                Jawaban Anda hanya dapat dilihat oleh tenaga medis yang menangani Anda dan digunakan
-                untuk keperluan pelayanan.
-              </p>
-              <div className="alert alert-info mt-2">
+              <dl className="kv mb-2">
+                <dt>Nama</dt>
+                <dd>{user.full_name}</dd>
+                <dt>Email</dt>
+                <dd>{user.email}</dd>
+                <dt>Jenis Kelamin</dt>
+                <dd>{user.gender === 'P' ? 'Perempuan' : user.gender === 'L' ? 'Laki-laki' : '-'}</dd>
+                <dt>Tanggal Lahir</dt>
+                <dd>{user.birth_date || '-'}</dd>
+                <dt>Telepon</dt>
+                <dd>{user.phone || '-'}</dd>
+              </dl>
+              <div className="alert alert-info">
                 <Icon name="info" />
                 <p className="small">
-                  Tidak tahu jawabannya? Pilih <b>“Tidak tahu”</b>. Itu tidak dianggap sebagai
-                  “Tidak”.
+                  Jawaban anamnesis Anda hanya dapat dilihat oleh dokter pemeriksa.
                 </p>
               </div>
             </>
