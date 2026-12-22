@@ -1,16 +1,11 @@
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const supabase = require('../config/supabase');
 
 const USER_PUBLIC_COLUMNS =
   'id, full_name, email, role, birth_date, gender, phone, str_number, created_at';
 
-function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return `${salt}:${derived}`;
-}
-
-function verifyPassword(password, storedHash) {
+function verifyLegacyScrypt(password, storedHash) {
   if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, keyHex] = storedHash.split(':');
   if (!salt || !keyHex) return false;
@@ -18,6 +13,14 @@ function verifyPassword(password, storedHash) {
   const derivedBuf = crypto.scryptSync(password, salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+async function verifyPassword(password, storedHash) {
+  if (!storedHash) return false;
+  if (storedHash.startsWith('$2')) {
+    return bcrypt.compare(password, storedHash);
+  }
+  return verifyLegacyScrypt(password, storedHash);
 }
 
 function sanitizeUser(user) {
@@ -33,11 +36,9 @@ exports.register = async (req, res) => {
       full_name,
       email,
       password,
-      role = 'patient',
       birth_date = null,
       gender = null,
       phone = null,
-      str_number = null,
     } = req.body;
 
     if (!full_name || !email || !password) {
@@ -51,9 +52,6 @@ exports.register = async (req, res) => {
         success: false,
         error: 'Password minimal 6 karakter',
       });
-    }
-    if (!['patient', 'doctor'].includes(role)) {
-      return res.status(400).json({ success: false, error: 'Peran tidak valid' });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -71,15 +69,17 @@ exports.register = async (req, res) => {
       });
     }
 
+    const password_hash = await bcrypt.hash(String(password), 10);
+
     const payload = {
       full_name: full_name.trim(),
       email: normalizedEmail,
-      password_hash: hashPassword(String(password)),
-      role,
+      password_hash,
+      role: 'patient',
       birth_date: birth_date || null,
       gender: gender === 'L' || gender === 'P' ? gender : null,
       phone: phone ? phone.trim() : null,
-      str_number: role === 'doctor' && str_number ? str_number.trim() : null,
+      str_number: null,
     };
 
     const { data, error } = await supabase
@@ -98,7 +98,7 @@ exports.register = async (req, res) => {
 // POST /api/auth/login
 exports.login = async (req, res) => {
   try {
-    const { email, password, role } = req.body;
+    const { email, password } = req.body;
     if (!email || !password) {
       return res.status(400).json({
         success: false,
@@ -114,19 +114,11 @@ exports.login = async (req, res) => {
       .maybeSingle();
 
     if (error) throw error;
-    if (!user || !verifyPassword(String(password), user.password_hash)) {
+    const isValid = user ? await verifyPassword(String(password), user.password_hash) : false;
+    if (!isValid) {
       return res.status(401).json({
         success: false,
         error: 'Email atau password salah.',
-      });
-    }
-
-    if (role && user.role !== role) {
-      return res.status(403).json({
-        success: false,
-        error: `Email ini terdaftar sebagai ${user.role === 'doctor' ? 'Dokter' : 'Pasien'}, bukan ${
-          role === 'doctor' ? 'Dokter' : 'Pasien'
-        }.`,
       });
     }
 

@@ -7,7 +7,6 @@ import { API_URL, setStoredUser } from '@/lib/authClient';
 
 export default function LoginPage() {
   const router = useRouter();
-  const [role, setRole] = useState('pasien');
   const [isRegister, setIsRegister] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -15,11 +14,8 @@ export default function LoginPage() {
   const [gender, setGender] = useState('L');
   const [birthDate, setBirthDate] = useState('');
   const [phone, setPhone] = useState('');
-  const [strNumber, setStrNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  const apiRole = role === 'dokter' ? 'doctor' : 'patient';
 
   const doAuthRequest = async (endpoint, body) => {
     const res = await fetch(`${API_URL}${endpoint}`, {
@@ -45,17 +41,15 @@ export default function LoginPage() {
           full_name: fullName,
           email,
           password,
-          role: apiRole,
+          role: 'patient',
           gender,
           birth_date: birthDate || null,
           phone: phone || null,
-          str_number: apiRole === 'doctor' ? strNumber || null : null,
         });
       } else {
         await doAuthRequest('/auth/login', {
           email,
           password,
-          role: apiRole,
         });
       }
     } catch (err) {
@@ -74,7 +68,6 @@ export default function LoginPage() {
       await doAuthRequest('/auth/login', {
         email: demoEmail,
         password: 'password123',
-        role: demoRole,
       });
     } catch (err) {
       setError(err.message || 'Gagal masuk akun demo');
@@ -131,10 +124,10 @@ export default function LoginPage() {
 
       <main className="auth-main">
         <div className="auth-box">
-          <h2>{isRegister ? 'Daftar Akun Baru' : 'Selamat datang'}</h2>
+          <h2>{isRegister ? 'Daftar Akun Pasien' : 'Selamat datang'}</h2>
           <p className="muted small mt-1">
             {isRegister
-              ? 'Lengkapi data diri untuk mendaftar ke database AnamneSelf.'
+              ? 'Lengkapi data diri untuk mendaftar sebagai pasien AnamneSelf.'
               : 'Masuk menggunakan email dan password terdaftar di AnamneSelf.'}
           </p>
 
@@ -145,47 +138,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit}>
-            <div className="role-switch" role="radiogroup" aria-label="Masuk sebagai">
-              <label>
-                <input
-                  type="radio"
-                  name="role"
-                  value="pasien"
-                  checked={role === 'pasien'}
-                  onChange={() => {
-                    setRole('pasien');
-                    setError('');
-                  }}
-                />
-                <span>
-                  <Icon name="user" className="ic ic-sm" />
-                  Pasien
-                </span>
-              </label>
-              <label>
-                <input
-                  type="radio"
-                  name="role"
-                  value="dokter"
-                  checked={role === 'dokter'}
-                  onChange={() => {
-                    setRole('dokter');
-                    setError('');
-                  }}
-                />
-                <span>
-                  <Icon name="stetho" className="ic ic-sm" />
-                  Dokter / Faskes
-                </span>
-              </label>
-            </div>
-            <p className="hint" id="role-hint" style={{ margin: '-.5rem 0 1rem' }}>
-              {role === 'dokter'
-                ? 'Akses untuk dokter umum dan pengelola klinik/FKTP.'
-                : 'Akses untuk pasien yang akan berkunjung ke klinik.'}
-            </p>
-
+          <form onSubmit={handleSubmit} className="mt-2">
             {isRegister && (
               <>
                 <div className="field">
@@ -243,23 +196,6 @@ export default function LoginPage() {
                     />
                   </div>
                 </div>
-
-                {role === 'dokter' && (
-                  <div className="field">
-                    <label htmlFor="str">Nomor STR Dokter</label>
-                    <div className="input-icon">
-                      <Icon name="shield" />
-                      <input
-                        className="input"
-                        id="str"
-                        type="text"
-                        placeholder="Nomor STR aktif"
-                        value={strNumber}
-                        onChange={(e) => setStrNumber(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
               </>
             )}
 
@@ -273,9 +209,7 @@ export default function LoginPage() {
                   className="input"
                   id="id"
                   type="email"
-                  placeholder={
-                    role === 'dokter' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id'
-                  }
+                  placeholder="nama@email.com"
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -321,14 +255,14 @@ export default function LoginPage() {
             }}
             className="btn btn-outline btn-block"
           >
-            {isRegister ? 'Sudah punya akun? Masuk' : 'Daftar akun baru'}
+            {isRegister ? 'Sudah punya akun? Masuk' : 'Daftar sebagai pasien baru'}
           </button>
 
           <div className="alert alert-info mt-3" style={{ flexDirection: 'column', gap: '.6rem' }}>
             <div className="row" style={{ gap: '.5rem' }}>
               <Icon name="info" />
               <p className="small">
-                <b>Akun Demo Database:</b> Masuk cepat dengan password ter-hash di Supabase.
+                <b>Akun Demo Database:</b> Masuk cepat, sistem otomatis mengarahkan sesuai role.
               </p>
             </div>
             <div className="row" style={{ width: '100%' }}>
