@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="anamneself-fe/public/assets/logo.png" alt="AnamneSelf" width="300"/>
+  <img src="anamneself-fe/public/assets/logo_transparent_1.png" alt="AnamneSelf" width="300"/>
 </p>
 
 <h1 align="center">AnamneSelf</h1>
