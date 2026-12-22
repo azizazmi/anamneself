@@ -1,26 +1,21 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
-import { DEFAULT_PATIENT_DATA, evaluateCDSS } from '@/lib/cdssEngine';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-
-function calcAge(birthDate) {
-  if (!birthDate) return null;
-  const diff = Date.now() - new Date(birthDate).getTime();
-  return Math.max(0, Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000)));
-}
+import { evaluateCDSS } from '@/lib/cdssEngine';
+import { API_URL, calcAge, getInitials, getStoredUser } from '@/lib/authClient';
 
 function DoctorSummaryContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const sessionIdParam = searchParams.get('id');
 
+  const [doctor, setDoctor] = useState(null);
   const [session, setSession] = useState(null);
-  const [patientData, setPatientData] = useState(DEFAULT_PATIENT_DATA);
+  const [patientData, setPatientData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedDxId, setSelectedDxId] = useState(null);
@@ -28,6 +23,13 @@ function DoctorSummaryContent() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    const stored = getStoredUser();
+    if (!stored?.id || stored.role !== 'doctor') {
+      router.replace('/login');
+      return;
+    }
+    setDoctor(stored);
+
     const loadSession = async () => {
       setLoading(true);
       try {
@@ -40,45 +42,44 @@ function DoctorSummaryContent() {
           }
         }
 
-        if (targetId) {
-          const res = await fetch(`${API_URL}/anamnesis/${targetId}`);
-          const json = await res.json();
-          if (json?.success && json.data) {
-            const s = json.data;
-            setSession(s);
-            setDoctorNotes(s.doctor_notes || '');
-            if (s.confirmed_disease_id) setSelectedDxId(s.confirmed_disease_id);
-
-            let parsed = null;
-            try {
-              if (s.summary_text) parsed = JSON.parse(s.summary_text);
-            } catch {
-              parsed = null;
-            }
-
-            if (parsed) {
-              setPatientData(parsed);
-            } else {
-              const slug = (s.complaint?.slug || 'sakit-kepala').replace(/-/g, '_');
-              setPatientData({
-                moduleId: slug,
-                keluhanUtama: s.complaint?.title || 'Anamnesis',
-                codes: s.selected_codes || [],
-                isTraumaGate: s.is_trauma_gate,
-                isRedFlagEmergency: s.has_red_flag,
-                summaryPairs: (s.selected_options || []).map((o) => ({
-                  label: o.category || o.code,
-                  value: o.label,
-                })),
-              });
-            }
-            setLoading(false);
-            return;
-          }
+        if (!targetId) {
+          setSession(null);
+          setPatientData(null);
+          return;
         }
 
-        const raw = localStorage.getItem('anamneself_data');
-        if (raw) setPatientData(JSON.parse(raw));
+        const res = await fetch(`${API_URL}/anamnesis/${targetId}`);
+        const json = await res.json();
+        if (json?.success && json.data) {
+          const s = json.data;
+          setSession(s);
+          setDoctorNotes(s.doctor_notes || '');
+          if (s.confirmed_disease_id) setSelectedDxId(s.confirmed_disease_id);
+
+          let parsed = null;
+          try {
+            if (s.summary_text) parsed = JSON.parse(s.summary_text);
+          } catch {
+            parsed = null;
+          }
+
+          if (parsed) {
+            setPatientData(parsed);
+          } else {
+            const slug = (s.complaint?.slug || 'sakit-kepala').replace(/-/g, '_');
+            setPatientData({
+              moduleId: slug,
+              keluhanUtama: s.complaint?.title || 'Anamnesis',
+              codes: s.selected_codes || [],
+              isTraumaGate: s.is_trauma_gate,
+              isRedFlagEmergency: s.has_red_flag,
+              summaryPairs: (s.selected_options || []).map((o) => ({
+                label: o.category || o.code,
+                value: o.label,
+              })),
+            });
+          }
+        }
       } catch (err) {
         console.error('Gagal memuat sesi:', err);
       } finally {
@@ -87,14 +88,23 @@ function DoctorSummaryContent() {
     };
 
     loadSession();
-  }, [sessionIdParam]);
+  }, [router, sessionIdParam]);
 
-  const { redFlagInfo, topDiagnoses: clientDx } = useMemo(
-    () => evaluateCDSS(patientData),
-    [patientData]
-  );
+  const { redFlagInfo, topDiagnoses: clientDx } = useMemo(() => {
+    if (!patientData) {
+      return {
+        redFlagInfo: {
+          isRedFlag: false,
+          badge: 'Triase Terkendali',
+          title: 'Status Triase Terkendali',
+          desc: '',
+        },
+        topDiagnoses: [],
+      };
+    }
+    return evaluateCDSS(patientData);
+  }, [patientData]);
 
-  // Gabungkan UUID disease_id dari database dengan detail CDSS lokal
   const topDiagnoses = useMemo(() => {
     const dbList = session?.possible_diagnoses || [];
     if (clientDx.length === 0 && dbList.length > 0) {
@@ -113,7 +123,12 @@ function DoctorSummaryContent() {
         matchedLabels: (d.matched_criteria || []).map((m) => ({
           code: m.code,
           label: m.label,
-          tag: m.strength === 'I' ? 'Inti (I)' : m.strength === 'P' ? 'Pendukung (P)' : 'Risiko (R)',
+          tag:
+            m.strength === 'I'
+              ? 'Inti (I)'
+              : m.strength === 'P'
+              ? 'Pendukung (P)'
+              : 'Risiko (R)',
           weight: m.strength === 'I' ? 3 : m.strength === 'P' ? 2 : 1,
         })),
         pxFisik: d.physical_exam_recs || [],
@@ -143,25 +158,17 @@ function DoctorSummaryContent() {
   }, [selectedDxId, topDiagnoses, slideIdx]);
 
   const effectiveSelectedId =
-    selectedDxId || (topDiagnoses[0]?.disease_id || topDiagnoses[0]?.id || null);
+    selectedDxId || topDiagnoses[0]?.disease_id || topDiagnoses[0]?.id || null;
 
   const handleSave = async () => {
-    if (!session?.id) {
-      alert(
-        `Mode lokal: ${
-          activeDxForExam ? `${activeDxForExam.name} (${activeDxForExam.icd})` : 'Belum dipilih'
-        } diverifikasi.`
-      );
-      return;
-    }
+    if (!session?.id) return;
     setSaving(true);
     try {
-      const user = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
       const res = await fetch(`${API_URL}/anamnesis/${session.id}/confirm`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          doctor_id: user?.role === 'doctor' ? user.id : null,
+          doctor_id: doctor?.id || null,
           confirmed_disease_id: activeDxForExam?.disease_id || null,
           confirmed_icd10_code: activeDxForExam?.icd || null,
           doctor_notes: doctorNotes,
@@ -184,7 +191,8 @@ function DoctorSummaryContent() {
   };
 
   const handleCopy = () => {
-    const patientName = session?.patient?.full_name || 'Pasien Sintetis A';
+    if (!session || !patientData) return;
+    const patientName = session.patient?.full_name || `Pasien #${session.id.slice(0, 6)}`;
     const lines = [
       'ANAMNESELF — RINGKASAN ANAMNESIS & CDSS',
       `Pasien: ${patientName}`,
@@ -202,11 +210,13 @@ function DoctorSummaryContent() {
     alert('Ringkasan berhasil disalin ke clipboard.');
   };
 
+  if (!doctor) return null;
+
   const navItems = [
     { href: '/doctor', label: 'Dashboard', icon: 'home' },
     { href: '/doctor#antrean', label: 'Antrean Pasien', icon: 'users' },
     { href: '/doctor/summary', label: 'Ringkasan Anamnesis', icon: 'file', active: true },
-    { href: '/doctor#rekam-medis', label: 'Rekam Medis Klinik', icon: 'database' },
+    { href: '/doctor#rekam-medis', label: 'Catatan Klinis', icon: 'database' },
   ];
 
   const bottomNavItems = [
@@ -216,22 +226,61 @@ function DoctorSummaryContent() {
     { href: '/login', label: 'Keluar', icon: 'logout' },
   ];
 
+  if (loading) {
+    return (
+      <AppShell
+        portalLabel="Dokter & Faskes"
+        navItems={navItems}
+        bottomNavItems={bottomNavItems}
+        user={{
+          initials: getInitials(doctor.full_name, 'DR'),
+          name: doctor.full_name,
+          sub: doctor.str_number ? `STR: ${doctor.str_number}` : doctor.email,
+          avatarBlue: true,
+        }}
+      >
+        <section className="card">
+          <p className="small muted">Memuat data ringkasan anamnesis dari database...</p>
+        </section>
+      </AppShell>
+    );
+  }
+
+  if (!session || !patientData) {
+    return (
+      <AppShell
+        portalLabel="Dokter & Faskes"
+        navItems={navItems}
+        bottomNavItems={bottomNavItems}
+        user={{
+          initials: getInitials(doctor.full_name, 'DR'),
+          name: doctor.full_name,
+          sub: doctor.str_number ? `STR: ${doctor.str_number}` : doctor.email,
+          avatarBlue: true,
+        }}
+      >
+        <section className="card">
+          <h2 className="mb-1">Belum ada sesi anamnesis</h2>
+          <p className="small muted mb-2">
+            Belum ada pasien yang mengirim self-anamnesis ke database.
+          </p>
+          <Link href="/doctor" className="btn btn-primary btn-sm">
+            Kembali ke Dashboard Dokter
+          </Link>
+        </section>
+      </AppShell>
+    );
+  }
+
   const modId = patientData.moduleId || 'sakit_kepala';
   const isSakitKepala = modId === 'sakit_kepala' && !patientData.summaryPairs;
-
-  const patientName = session?.patient?.full_name || 'Pasien Sintetis A';
-  const patientInitials =
-    patientName
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0].toUpperCase())
-      .join('') || 'SA';
-  const age = calcAge(session?.patient?.birth_date);
+  const patientName = session.patient?.full_name || `Pasien #${session.id.slice(0, 6)}`;
+  const patientInitials = getInitials(patientName, 'PS');
+  const age = calcAge(session.patient?.birth_date);
   const genderLabel =
-    session?.patient?.gender === 'P'
+    session.patient?.gender === 'P'
       ? 'Perempuan'
-      : session?.patient?.gender === 'L'
+      : session.patient?.gender === 'L'
       ? 'Laki-laki'
       : 'Belum diisi';
 
@@ -241,9 +290,9 @@ function DoctorSummaryContent() {
       navItems={navItems}
       bottomNavItems={bottomNavItems}
       user={{
-        initials: 'HN',
-        name: 'dr. Hayyu Nur Fathimah Hadi',
-        sub: 'Dokter Umum',
+        initials: getInitials(doctor.full_name, 'DR'),
+        name: doctor.full_name,
+        sub: doctor.str_number ? `STR: ${doctor.str_number}` : doctor.email,
         avatarBlue: true,
       }}
       topbarCenter={
@@ -258,7 +307,7 @@ function DoctorSummaryContent() {
           <div className="avatar avatar-lg">{patientInitials}</div>
           <div>
             <div className="row" style={{ gap: '.5rem' }}>
-              <h1>{loading ? 'Memuat...' : patientName}</h1>
+              <h1>{patientName}</h1>
               <span
                 className={`badge ${redFlagInfo.isRedFlag ? 'badge-danger' : 'badge-neutral'}`}
                 id="head-triase-badge"
@@ -266,7 +315,7 @@ function DoctorSummaryContent() {
                 <Icon name={redFlagInfo.isRedFlag ? 'alert' : 'shield'} className="ic ic-sm" />
                 {redFlagInfo.badge}
               </span>
-              {session?.status === 'completed' && (
+              {session.status === 'completed' && (
                 <span className="badge badge-success">
                   Terverifikasi ({session.confirmed_icd10_code || 'OK'})
                 </span>
@@ -274,8 +323,11 @@ function DoctorSummaryContent() {
             </div>
             <p className="small">
               {age !== null ? `${age} th · ` : ''}
-              {genderLabel}
-              {session?.id ? ` · ID Sesi: #${session.id.slice(0, 8)}` : ' · Mode Demo'}
+              {genderLabel} · {session.patient?.email || `ID Sesi: #${session.id.slice(0, 8)}`} ·{' '}
+              {new Date(session.created_at).toLocaleString('id-ID', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}
             </p>
           </div>
         </div>
@@ -307,7 +359,6 @@ function DoctorSummaryContent() {
       </div>
 
       <div className="flow-vertical">
-        {/* 1. Keluhan Utama & Penyerta */}
         <section className="card">
           <div style={{ marginBottom: isSakitKepala ? '1.25rem' : 0 }}>
             <div className="sec-title" style={{ marginBottom: '0.5rem' }}>
@@ -316,7 +367,7 @@ function DoctorSummaryContent() {
             </div>
             <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
               <span className="badge badge-danger">
-                {patientData.keluhanUtama || 'Sakit kepala'}
+                {patientData.keluhanUtama || session.complaint?.title}
               </span>
             </div>
           </div>
@@ -336,7 +387,6 @@ function DoctorSummaryContent() {
           )}
         </section>
 
-        {/* Ringkasan Dinamis untuk Modul Batuk / Diare */}
         {!isSakitKepala && (
           <section className="card">
             <div className="sec-title">
@@ -364,7 +414,6 @@ function DoctorSummaryContent() {
           </section>
         )}
 
-        {/* 2. Grid Dua Kolom untuk Anamnesis Lanjutan (Sakit Kepala) */}
         {isSakitKepala && (
           <div className="anamnesis-grid">
             <section className="card">
@@ -451,7 +500,6 @@ function DoctorSummaryContent() {
           </div>
         )}
 
-        {/* Banner Triase / Red Flag Status */}
         <section
           className="card"
           style={{
@@ -468,7 +516,6 @@ function DoctorSummaryContent() {
           <p className="small">{redFlagInfo.desc}</p>
         </section>
 
-        {/* Kemungkinan Diagnosis: Carousel / Slider Fokus */}
         <section className="card">
           <div className="sec-title">
             <Icon name="activity" className="ic ic-sm" />
@@ -715,7 +762,6 @@ function DoctorSummaryContent() {
           </p>
         </section>
 
-        {/* Rekomendasi Pemeriksaan & Aksi Rekam Medis */}
         <div className="rec-grid">
           <section className="card">
             <div className="sec-title">
@@ -735,9 +781,7 @@ function DoctorSummaryContent() {
               ) : (
                 <li>
                   <Icon name="info" className="ic ic-sm" />
-                  <span>
-                    Pemeriksaan fisik terarah sesuai standar PPK dokter umum.
-                  </span>
+                  <span>Pemeriksaan fisik terarah sesuai standar PPK dokter umum.</span>
                 </li>
               )}
             </ul>

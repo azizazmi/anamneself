@@ -1,17 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
-
-function calcAge(birthDate) {
-  if (!birthDate) return null;
-  const diff = Date.now() - new Date(birthDate).getTime();
-  return Math.max(0, Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000)));
-}
+import { API_URL, calcAge, getInitials, getStoredUser } from '@/lib/authClient';
 
 function getOrganBySlug(slug) {
   if (slug === 'batuk') return 'Respirasi';
@@ -20,20 +14,16 @@ function getOrganBySlug(slug) {
 }
 
 export default function DoctorDashboardPage() {
+  const router = useRouter();
+  const [doctor, setDoctor] = useState(null);
   const [filter, setFilter] = useState('semua');
   const [search, setSearch] = useState('');
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [doctorName, setDoctorName] = useState('dr. Hayyu Nur Fathimah Hadi');
 
   const loadSessions = async () => {
     setLoading(true);
     try {
-      const savedUser = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
-      if (savedUser?.full_name && savedUser?.role === 'doctor') {
-        setDoctorName(savedUser.full_name);
-      }
-
       const res = await fetch(`${API_URL}/anamnesis`);
       const json = await res.json();
       if (json?.success && Array.isArray(json.data)) {
@@ -47,8 +37,14 @@ export default function DoctorDashboardPage() {
   };
 
   useEffect(() => {
+    const stored = getStoredUser();
+    if (!stored?.id || stored.role !== 'doctor') {
+      router.replace('/login');
+      return;
+    }
+    setDoctor(stored);
     loadSessions();
-  }, []);
+  }, [router]);
 
   const mappedRows = useMemo(() => {
     return sessions.map((s) => {
@@ -60,14 +56,7 @@ export default function DoctorDashboardPage() {
       }
 
       const patientName = s.patient?.full_name || `Pasien #${s.id.slice(0, 6)}`;
-      const initials =
-        patientName
-          .split(' ')
-          .filter(Boolean)
-          .slice(0, 2)
-          .map((w) => w[0].toUpperCase())
-          .join('') || 'PS';
-
+      const initials = getInitials(patientName, 'PS');
       const age = calcAge(s.patient?.birth_date);
       const gender = s.patient?.gender || '-';
       const timeStr = new Date(s.created_at).toLocaleTimeString('id-ID', {
@@ -141,7 +130,15 @@ export default function DoctorDashboardPage() {
     }));
   }, [mappedRows]);
 
+  if (!doctor) return null;
+
   const firstPending = mappedRows.find((r) => !r.isDone) || mappedRows[0];
+  const todayLabel = new Date().toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 
   const navItems = [
     { href: '/doctor', label: 'Dashboard', icon: 'home', active: true },
@@ -157,7 +154,7 @@ export default function DoctorDashboardPage() {
       label: 'Ringkasan Anamnesis',
       icon: 'file',
     },
-    { href: '#rekam-medis', label: 'Rekam Medis Klinik', icon: 'database' },
+    { href: '#rekam-medis', label: 'Catatan Klinis', icon: 'database' },
   ];
 
   const bottomNavItems = [
@@ -177,9 +174,9 @@ export default function DoctorDashboardPage() {
       navItems={navItems}
       bottomNavItems={bottomNavItems}
       user={{
-        initials: 'HN',
-        name: doctorName,
-        sub: 'Dokter Umum',
+        initials: getInitials(doctor.full_name, 'DR'),
+        name: doctor.full_name,
+        sub: doctor.str_number ? `STR: ${doctor.str_number}` : doctor.email,
         avatarBlue: true,
       }}
       topbarCenter={
@@ -198,18 +195,17 @@ export default function DoctorDashboardPage() {
       <div className="page-head">
         <div>
           <h1>Dashboard Dokter</h1>
-          <p>Klinik Pratama Rawat Inap Firdaus Unit II · Antrean Real-Time Database</p>
+          <p>{todayLabel} · Antrean Real-Time Database</p>
         </div>
         <div className="row">
           <button type="button" className="btn btn-outline" onClick={loadSessions}>
             Segarkan Antrean
           </button>
-          <Link
-            href={firstPending ? `/doctor/summary?id=${firstPending.id}` : '/doctor/summary'}
-            className="btn btn-primary"
-          >
-            Tinjau pasien berikutnya <Icon name="arrow" />
-          </Link>
+          {firstPending && (
+            <Link href={`/doctor/summary?id=${firstPending.id}`} className="btn btn-primary">
+              Tinjau pasien berikutnya <Icon name="arrow" />
+            </Link>
+          )}
         </div>
       </div>
 
