@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [strNumber, setStrNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [password, setPassword] = useState('');
 
   const apiRole = role === 'dokter' ? 'doctor' : 'patient';
 
@@ -42,20 +43,22 @@ export default function LoginPage() {
     try {
       if (isRegister) {
         await doAuthRequest('/auth/register', {
-          full_name: fullName,
-          email,
-          role: apiRole,
-          gender,
-          birth_date: birthDate || null,
-          phone: phone || null,
-          str_number: apiRole === 'doctor' ? strNumber || null : null,
+            full_name: fullName,
+            email,
+            password,
+            role: apiRole,
+            gender,
+            birth_date: birthDate || null,
+            phone: phone || null,
+            str_number: apiRole === 'doctor' ? strNumber || null : null,
         });
-      } else {
+        } else {
         await doAuthRequest('/auth/login', {
-          email,
-          role: apiRole,
+            email,
+            password,
+            role: apiRole,
         });
-      }
+        }
     } catch (err) {
       setError(err.message || 'Gagal terhubung ke server backend');
     } finally {
@@ -64,18 +67,22 @@ export default function LoginPage() {
   };
 
   const handleDemoLogin = async (demoRole) => {
-    setError('');
-    setLoading(true);
-    try {
-      const demoEmail =
-        demoRole === 'doctor' ? 'dokter@klinikfirdaus.id' : 'pasien@anamneself.id';
-      await doAuthRequest('/auth/login', { email: demoEmail, role: demoRole });
-    } catch (err) {
-      setError(err.message || 'Gagal masuk akun demo');
-    } finally {
-      setLoading(false);
-    }
-  };
+  setError('');
+  setLoading(true);
+  try {
+    const demoEmail =
+      demoRole === 'doctor' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id';
+    await doAuthRequest('/auth/login', {
+      email: demoEmail,
+      password: 'password123', // sesuaikan dengan password dummy di Supabase
+      role: demoRole,
+    });
+  } catch (err) {
+    setError(err.message || 'Gagal masuk akun demo');
+  } finally {
+    setLoading(false);
+  }
+};
 
   return (
     <div className="auth">
@@ -183,19 +190,20 @@ export default function LoginPage() {
             {isRegister && (
               <>
                 <div className="field">
-                  <label htmlFor="fullname">Nama Lengkap</label>
-                  <div className="input-icon">
-                    <Icon name="user" />
+                <label htmlFor="password">Password</label>
+                <div className="input-icon">
+                    <Icon name="shield" />
                     <input
-                      className="input"
-                      id="fullname"
-                      type="text"
-                      placeholder="Contoh: Siti Aminah"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      required
+                    className="input"
+                    id="password"
+                    type="password"
+                    placeholder={isRegister ? 'Minimal 6 karakter' : 'Masukkan password'}
+                    autoComplete={isRegister ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
                     />
-                  </div>
+                </div>
                 </div>
 
                 <div className="form-row">
@@ -268,8 +276,8 @@ export default function LoginPage() {
                   id="id"
                   type="email"
                   placeholder={
-                    role === 'dokter' ? 'dokter@klinikfirdaus.id' : 'pasien@anamneself.id'
-                  }
+                    role === 'dokter' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id'
+                    }
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
