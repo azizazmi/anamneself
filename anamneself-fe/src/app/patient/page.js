@@ -5,29 +5,79 @@ import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
 export default function PatientDashboardPage() {
-  const [hasSubmitted, setHasSubmitted] = useState(false);
-  const [userName, setUserName] = useState('Pasien Sintetis A');
+  const [user, setUser] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({ full_name: '', phone: '', gender: 'L', birth_date: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
-    try {
-      const savedData = localStorage.getItem('anamneself_data');
-      if (savedData) setHasSubmitted(true);
-      const savedUser = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
-      if (savedUser?.full_name && savedUser?.role === 'patient') {
-        setUserName(savedUser.full_name);
+    const loadPatientData = async () => {
+      try {
+        const savedUser = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
+        if (savedUser) {
+          setUser(savedUser);
+          setProfileForm({
+            full_name: savedUser.full_name || '',
+            phone: savedUser.phone || '',
+            gender: savedUser.gender || 'L',
+            birth_date: savedUser.birth_date || '',
+          });
+        }
+
+        const url = savedUser?.id
+          ? `${API_URL}/anamnesis?patient_id=${savedUser.id}`
+          : `${API_URL}/anamnesis`;
+        const res = await fetch(url);
+        const json = await res.json();
+        if (json?.success && Array.isArray(json.data)) {
+          setSessions(json.data);
+        }
+      } catch (err) {
+        console.error('Gagal memuat riwayat anamnesis:', err);
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      // ignore storage errors
-    }
+    };
+    loadPatientData();
   }, []);
 
-  const initials = userName
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('') || 'SA';
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    if (!user?.id) return;
+    setSavingProfile(true);
+    try {
+      const res = await fetch(`${API_URL}/auth/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profileForm),
+      });
+      const json = await res.json();
+      if (json?.success && json.data) {
+        setUser(json.data);
+        localStorage.setItem('anamneself_user', JSON.stringify(json.data));
+        setEditingProfile(false);
+      }
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const displayName = user?.full_name || 'Pasien Sintetis A';
+  const initials =
+    displayName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || 'SA';
+
+  const hasSubmitted = sessions.length > 0;
+  const latestSession = sessions[0] || null;
 
   const navItems = [
     { href: '/patient', label: 'Beranda', icon: 'home', active: true },
@@ -54,18 +104,27 @@ export default function PatientDashboardPage() {
       portalLabel="Portal Pasien"
       navItems={navItems}
       bottomNavItems={bottomNavItems}
-      user={{ initials, name: userName, sub: 'No. RM: DEMO-0001' }}
+      user={{
+        initials,
+        name: displayName,
+        sub: user?.email || 'No. RM: DEMO-0001',
+      }}
       topbarCenter={
         <div className="page-hello">
-          <span className="muted small">Sabtu, 24 Oktober 2026</span>
+          <span className="muted small">Portal Pasien · Klinik Pratama Firdaus</span>
         </div>
       }
     >
       <div className="page-head">
         <div>
-          <h1>Halo, {userName} 👋</h1>
+          <h1>Halo, {displayName} 👋</h1>
           <p>Siapkan kunjungan Anda dengan mengisi anamnesis lebih awal.</p>
         </div>
+        {!user && (
+          <Link href="/login" className="btn btn-outline btn-sm">
+            Masuk / Daftar Akun
+          </Link>
+        )}
       </div>
 
       <section className="hero">
@@ -102,7 +161,7 @@ export default function PatientDashboardPage() {
           </div>
         </div>
         <Link href="/patient/anamnesis" className="btn btn-white btn-lg">
-          {hasSubmitted ? 'Isi Ulang Anamnesis' : 'Mulai Anamnesis'} <Icon name="arrow" />
+          {hasSubmitted ? 'Isi Anamnesis Baru' : 'Mulai Anamnesis'} <Icon name="arrow" />
         </Link>
       </section>
 
@@ -112,8 +171,16 @@ export default function PatientDashboardPage() {
             <Icon name="clipboard" className="ic ic-lg" />
           </div>
           <div>
-            <b>{hasSubmitted ? 'Sudah diisi' : 'Belum diisi'}</b>
-            <span>Status anamnesis</span>
+            <b>
+              {loading
+                ? 'Memuat...'
+                : latestSession
+                ? latestSession.status === 'completed'
+                  ? 'Diverifikasi'
+                  : 'Sudah dikirim'
+                : 'Belum diisi'}
+            </b>
+            <span>Status anamnesis terakhir</span>
           </div>
         </div>
         <div className="card stat">
@@ -130,8 +197,8 @@ export default function PatientDashboardPage() {
             <Icon name="file" className="ic ic-lg" />
           </div>
           <div>
-            <b>2</b>
-            <span>Kunjungan sebelumnya</span>
+            <b>{sessions.length}</b>
+            <span>Riwayat anamnesis tersimpan</span>
           </div>
         </div>
       </section>
@@ -167,61 +234,124 @@ export default function PatientDashboardPage() {
           <div className="card-head">
             <h2>
               <Icon name="clock" />
-              Riwayat kunjungan
+              Riwayat anamnesis &amp; kunjungan
             </h2>
-            <a href="#riwayat" className="small strong" style={{ color: 'var(--primary)' }}>
-              Lihat semua
-            </a>
           </div>
-          <ul className="list">
-            <li>
-              <div className="stat-ic">
-                <Icon name="file" />
-              </div>
-              <div className="grow">
-                <b className="small">Kontrol hipertensi</b>
-                <div className="xs muted">12 Agu 2026 · dr. Andi Wijaya</div>
-              </div>
-              <span className="badge badge-success">Selesai</span>
-            </li>
-            <li>
-              <div className="stat-ic">
-                <Icon name="file" />
-              </div>
-              <div className="grow">
-                <b className="small">Batuk pilek</b>
-                <div className="xs muted">03 Mei 2026 · dr. Rina Pratiwi</div>
-              </div>
-              <span className="badge badge-success">Selesai</span>
-            </li>
-          </ul>
+          {loading ? (
+            <p className="small muted">Memuat riwayat dari database...</p>
+          ) : sessions.length === 0 ? (
+            <p className="small muted">
+              Belum ada riwayat anamnesis yang dikirim. Klik <b>Mulai Anamnesis</b> di atas untuk
+              mengisi keluhan Anda.
+            </p>
+          ) : (
+            <ul className="list">
+              {sessions.map((s) => (
+                <li key={s.id}>
+                  <div className={`stat-ic ${s.has_red_flag || s.is_trauma_gate ? 'danger' : ''}`}>
+                    <Icon name={s.has_red_flag || s.is_trauma_gate ? 'alert' : 'file'} />
+                  </div>
+                  <div className="grow">
+                    <b className="small">{s.complaint?.title || 'Anamnesis'}</b>
+                    <div className="xs muted">
+                      {new Date(s.created_at).toLocaleString('id-ID', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}{' '}
+                      · {s.selected_codes?.length || 0} gejala
+                      {s.confirmed_icd10_code ? ` · ICD-10: ${s.confirmed_icd10_code}` : ''}
+                    </div>
+                  </div>
+                  <span
+                    className={`badge ${
+                      s.status === 'completed' ? 'badge-success' : 'badge-warn'
+                    }`}
+                  >
+                    {s.status === 'completed' ? 'Selesai' : 'Menunggu Dokter'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className="card" id="profil">
           <div className="card-head">
             <h2>
-              <Icon name="shield" />
-              Privasi &amp; keamanan
+              <Icon name="user" />
+              Profil &amp; Privasi
             </h2>
+            {user?.id && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setEditingProfile(!editingProfile)}
+              >
+                {editingProfile ? 'Batal' : 'Ubah Profil'}
+              </button>
+            )}
           </div>
-          <p className="small">
-            Jawaban Anda hanya dapat dilihat oleh tenaga medis yang menangani Anda dan digunakan
-            untuk keperluan pelayanan.
-          </p>
-          <div className="alert alert-info mt-2">
-            <Icon name="info" />
-            <p className="small">
-              Tidak tahu jawabannya? Pilih <b>“Tidak tahu”</b>. Itu tidak dianggap sebagai “Tidak”.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => alert('Silakan hubungi meja resepsionis Klinik Firdaus untuk bantuan pengisian.')}
-            className="btn btn-outline btn-sm btn-block mt-2"
-          >
-            <Icon name="help" className="ic ic-sm" />
-            Butuh bantuan petugas klinik?
-          </button>
+
+          {editingProfile ? (
+            <form onSubmit={handleSaveProfile} className="mt-1">
+              <div className="field">
+                <label className="small">Nama Lengkap</label>
+                <input
+                  className="input"
+                  value={profileForm.full_name}
+                  onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-row">
+                <div className="field">
+                  <label className="small">Gender</label>
+                  <select
+                    className="select"
+                    value={profileForm.gender}
+                    onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
+                  >
+                    <option value="L">Laki-laki</option>
+                    <option value="P">Perempuan</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="small">Tgl Lahir</label>
+                  <input
+                    type="date"
+                    className="input"
+                    value={profileForm.birth_date}
+                    onChange={(e) => setProfileForm({ ...profileForm, birth_date: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label className="small">No. Telepon</label>
+                <input
+                  className="input"
+                  value={profileForm.phone}
+                  onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-sm btn-block" disabled={savingProfile}>
+                {savingProfile ? 'Menyimpan...' : 'Simpan Profil'}
+              </button>
+            </form>
+          ) : (
+            <>
+              <p className="small">
+                Jawaban Anda hanya dapat dilihat oleh tenaga medis yang menangani Anda dan digunakan
+                untuk keperluan pelayanan.
+              </p>
+              <div className="alert alert-info mt-2">
+                <Icon name="info" />
+                <p className="small">
+                  Tidak tahu jawabannya? Pilih <b>“Tidak tahu”</b>. Itu tidak dianggap sebagai
+                  “Tidak”.
+                </p>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </AppShell>

@@ -213,27 +213,54 @@ export default function AnamnesisWizardPage() {
     };
   };
 
+  const persistSessionToDb = async (payload) => {
+    try {
+      const user = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
+      const res = await fetch(`${API_URL}/anamnesis/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          complaint_slug: payload.moduleId.replace(/_/g, '-'),
+          patient_id: user?.id || null,
+          selected_codes: payload.codes,
+          unknown_codes: [],
+          summary_text: JSON.stringify(payload),
+        }),
+      });
+      const json = await res.json();
+      if (json?.success && json.data?.id) {
+        localStorage.setItem('anamneself_last_session_id', json.data.id);
+      }
+    } catch (err) {
+      console.error('Gagal menyimpan sesi ke backend:', err);
+    }
+  };
+
+  const triggerRedFlagRedirect = async () => {
+    const payload = buildPatientPayload();
+    localStorage.setItem('anamneself_data', JSON.stringify(payload));
+    await persistSessionToDb(payload);
+    router.push('/patient/redflag-warning');
+  };
+
   const handleNext = () => {
     if (moduleId === 'sakit_kepala') {
       if (curStep === 0) {
         const cedera = (answers.cedera_kepala || [])[0];
         const rf = answers.red_flag || [];
         if (cedera === 'ONS06' || rf.includes('RF01') || rf.includes('RF02')) {
-          localStorage.setItem('anamneself_data', JSON.stringify(buildPatientPayload()));
-          router.push('/patient/redflag-warning');
+          triggerRedFlagRedirect();
           return;
         }
       }
       if (curStep === 1 && (answers.intensitas || [])[0] === 'INT04') {
-        localStorage.setItem('anamneself_data', JSON.stringify(buildPatientPayload()));
-        router.push('/patient/redflag-warning');
+        triggerRedFlagRedirect();
         return;
       }
       if (curStep === 3) {
         const pen = answers.penyerta || [];
         if (pen.includes('PEN01') && pen.includes('PEN29')) {
-          localStorage.setItem('anamneself_data', JSON.stringify(buildPatientPayload()));
-          router.push('/patient/redflag-warning');
+          triggerRedFlagRedirect();
           return;
         }
       }
@@ -243,8 +270,7 @@ export default function AnamnesisWizardPage() {
         (answers[q.name] || []).some((c) => c.startsWith('RF'))
       );
       if (hasRf) {
-        localStorage.setItem('anamneself_data', JSON.stringify(buildPatientPayload()));
-        router.push('/patient/redflag-warning');
+        triggerRedFlagRedirect();
         return;
       }
     }
@@ -266,30 +292,8 @@ export default function AnamnesisWizardPage() {
     setSubmitting(true);
     const payload = buildPatientPayload();
     localStorage.setItem('anamneself_data', JSON.stringify(payload));
-
-    // Opsional: kirim juga ke backend jika tersedia
-    try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1500);
-      const user = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
-      await fetch(`${API_URL}/anamnesis/submit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          complaint_id: moduleId,
-          patient_id: user?.id || null,
-          selected_codes: payload.codes,
-          unknown_codes: [],
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-    } catch {
-      // Abaikan jika backend offline (mode demo lokal)
-    } finally {
-      setSubmitting(false);
-    }
-
+    await persistSessionToDb(payload);
+    setSubmitting(false);
     router.push('/patient');
   };
 

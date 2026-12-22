@@ -4,59 +4,144 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
-import { INITIAL_QUEUE_PATIENTS } from '@/lib/cdssEngine';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+function calcAge(birthDate) {
+  if (!birthDate) return null;
+  const diff = Date.now() - new Date(birthDate).getTime();
+  return Math.max(0, Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000)));
+}
+
+function getOrganBySlug(slug) {
+  if (slug === 'batuk') return 'Respirasi';
+  if (slug === 'diare') return 'Pencernaan';
+  return 'Sistem Saraf';
+}
 
 export default function DoctorDashboardPage() {
   const [filter, setFilter] = useState('semua');
   const [search, setSearch] = useState('');
-  const [syncedPatientA, setSyncedPatientA] = useState(null);
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [doctorName, setDoctorName] = useState('dr. Hayyu Nur Fathimah Hadi');
 
-  useEffect(() => {
+  const loadSessions = async () => {
+    setLoading(true);
     try {
-      const raw = localStorage.getItem('anamneself_data');
-      if (raw) {
-        setSyncedPatientA(JSON.parse(raw));
-      }
       const savedUser = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
       if (savedUser?.full_name && savedUser?.role === 'doctor') {
         setDoctorName(savedUser.full_name);
       }
-    } catch {
-      // ignore storage errors
+
+      const res = await fetch(`${API_URL}/anamnesis`);
+      const json = await res.json();
+      if (json?.success && Array.isArray(json.data)) {
+        setSessions(json.data);
+      }
+    } catch (err) {
+      console.error('Gagal memuat antrean:', err);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    loadSessions();
   }, []);
 
-  const patients = useMemo(() => {
-    return INITIAL_QUEUE_PATIENTS.map((p) => {
-      if (p.id !== 'SA' || !syncedPatientA) return p;
-      let keluhan = syncedPatientA.keluhanUtama || 'Sakit kepala';
-      if (syncedPatientA.lokasi && syncedPatientA.lokasi !== 'Belum dipilih') {
-        keluhan += ` (${syncedPatientA.lokasi.split(',')[0].trim()})`;
+  const mappedRows = useMemo(() => {
+    return sessions.map((s) => {
+      let parsedSummary = null;
+      try {
+        if (s.summary_text) parsedSummary = JSON.parse(s.summary_text);
+      } catch {
+        parsedSummary = null;
       }
-      const isUrgent = syncedPatientA.isRedFlagEmergency || syncedPatientA.isTraumaGate;
+
+      const patientName = s.patient?.full_name || `Pasien #${s.id.slice(0, 6)}`;
+      const initials =
+        patientName
+          .split(' ')
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((w) => w[0].toUpperCase())
+          .join('') || 'PS';
+
+      const age = calcAge(s.patient?.birth_date);
+      const gender = s.patient?.gender || '-';
+      const timeStr = new Date(s.created_at).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      const meta = `${age !== null ? `${age} th · ` : ''}${gender} · ${timeStr}`;
+
+      let keluhan = s.complaint?.title || parsedSummary?.keluhanUtama || 'Anamnesis';
+      if (parsedSummary?.lokasi && parsedSummary.lokasi !== 'Belum dipilih') {
+        keluhan += ` (${parsedSummary.lokasi.split(',')[0].trim()})`;
+      }
+
+      const organ = parsedSummary?.organ || getOrganBySlug(s.complaint?.slug);
+      const isUrgent = s.has_red_flag || s.is_trauma_gate;
+      const isDone = s.status === 'completed';
+
       return {
-        ...p,
+        id: s.id,
+        initials,
+        name: patientName,
+        email: s.patient?.email || '',
+        meta,
         keluhan,
-        organ: syncedPatientA.organ || 'Sistem Saraf',
-        prioritas: isUrgent ? 'danger' : 'rutin',
+        organ,
+        status: s.status,
+        isDone,
+        isUrgent,
         prioritasLabel: isUrgent ? 'Red flag / Gawat' : 'Rutin',
+        confirmedIcd: s.confirmed_icd10_code,
       };
     });
-  }, [syncedPatientA]);
+  }, [sessions]);
 
-  const filteredPatients = useMemo(() => {
-    return patients.filter((p) => {
-      const matchesTab = filter === 'semua' || p.anamnesisStatus === filter;
+  const filteredRows = useMemo(() => {
+    return mappedRows.filter((p) => {
+      const matchesTab =
+        filter === 'semua' ||
+        (filter === 'selesai' && p.isDone) ||
+        (filter === 'menunggu' && !p.isDone);
       const q = search.trim().toLowerCase();
       const matchesSearch =
         !q ||
         p.name.toLowerCase().includes(q) ||
-        p.noRm.toLowerCase().includes(q) ||
-        p.keluhan.toLowerCase().includes(q);
+        p.email.toLowerCase().includes(q) ||
+        p.keluhan.toLowerCase().includes(q) ||
+        p.id.toLowerCase().includes(q);
       return matchesTab && matchesSearch;
     });
-  }, [patients, filter, search]);
+  }, [mappedRows, filter, search]);
+
+  const stats = useMemo(() => {
+    const total = mappedRows.length;
+    const completed = mappedRows.filter((r) => r.isDone).length;
+    const pending = total - completed;
+    const urgent = mappedRows.filter((r) => r.isUrgent).length;
+    return { total, completed, pending, urgent };
+  }, [mappedRows]);
+
+  const organDistribution = useMemo(() => {
+    const counts = { Respirasi: 0, 'Sistem Saraf': 0, Pencernaan: 0, Lainnya: 0 };
+    mappedRows.forEach((r) => {
+      if (counts[r.organ] !== undefined) counts[r.organ]++;
+      else counts.Lainnya++;
+    });
+    const max = Math.max(1, ...Object.values(counts));
+    return Object.entries(counts).map(([label, count]) => ({
+      label,
+      count,
+      pct: Math.round((count / max) * 100),
+    }));
+  }, [mappedRows]);
+
+  const firstPending = mappedRows.find((r) => !r.isDone) || mappedRows[0];
 
   const navItems = [
     { href: '/doctor', label: 'Dashboard', icon: 'home', active: true },
@@ -64,17 +149,25 @@ export default function DoctorDashboardPage() {
       href: '#antrean',
       label: 'Antrean Pasien',
       icon: 'users',
-      badge: '18',
+      badge: String(stats.total),
       badgeClass: 'badge-info',
     },
-    { href: '/doctor/summary', label: 'Ringkasan Anamnesis', icon: 'file' },
+    {
+      href: firstPending ? `/doctor/summary?id=${firstPending.id}` : '/doctor/summary',
+      label: 'Ringkasan Anamnesis',
+      icon: 'file',
+    },
     { href: '#rekam-medis', label: 'Rekam Medis Klinik', icon: 'database' },
   ];
 
   const bottomNavItems = [
     { href: '/doctor', label: 'Dashboard', icon: 'home', active: true },
     { href: '#antrean', label: 'Antrean', icon: 'users' },
-    { href: '/doctor/summary', label: 'Ringkasan', icon: 'file' },
+    {
+      href: firstPending ? `/doctor/summary?id=${firstPending.id}` : '/doctor/summary',
+      label: 'Ringkasan',
+      icon: 'file',
+    },
     { href: '/login', label: 'Keluar', icon: 'logout' },
   ];
 
@@ -94,7 +187,7 @@ export default function DoctorDashboardPage() {
           <Icon name="search" />
           <input
             type="search"
-            placeholder="Cari nama atau no. rekam medis…"
+            placeholder="Cari nama, email, atau keluhan…"
             aria-label="Cari pasien"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -105,11 +198,19 @@ export default function DoctorDashboardPage() {
       <div className="page-head">
         <div>
           <h1>Dashboard Dokter</h1>
-          <p>Sabtu, 24 Oktober 2026 · Klinik Pratama Rawat Inap Firdaus Unit II</p>
+          <p>Klinik Pratama Rawat Inap Firdaus Unit II · Antrean Real-Time Database</p>
         </div>
-        <Link href="/doctor/summary" className="btn btn-primary">
-          Tinjau pasien berikutnya <Icon name="arrow" />
-        </Link>
+        <div className="row">
+          <button type="button" className="btn btn-outline" onClick={loadSessions}>
+            Segarkan Antrean
+          </button>
+          <Link
+            href={firstPending ? `/doctor/summary?id=${firstPending.id}` : '/doctor/summary'}
+            className="btn btn-primary"
+          >
+            Tinjau pasien berikutnya <Icon name="arrow" />
+          </Link>
+        </div>
       </div>
 
       <section className="grid grid-4">
@@ -118,8 +219,8 @@ export default function DoctorDashboardPage() {
             <Icon name="users" className="ic ic-lg" />
           </div>
           <div>
-            <b>18</b>
-            <span>Pasien hari ini</span>
+            <b>{stats.total}</b>
+            <span>Total sesi anamnesis</span>
           </div>
         </div>
         <div className="card stat">
@@ -127,8 +228,8 @@ export default function DoctorDashboardPage() {
             <Icon name="check" className="ic ic-lg" />
           </div>
           <div>
-            <b>12</b>
-            <span>Anamnesis selesai</span>
+            <b>{stats.completed}</b>
+            <span>Sudah diverifikasi</span>
           </div>
         </div>
         <div className="card stat">
@@ -136,8 +237,8 @@ export default function DoctorDashboardPage() {
             <Icon name="clock" className="ic ic-lg" />
           </div>
           <div>
-            <b>4</b>
-            <span>Menunggu diisi</span>
+            <b>{stats.pending}</b>
+            <span>Menunggu tinjauan</span>
           </div>
         </div>
         <div className="card stat">
@@ -145,19 +246,21 @@ export default function DoctorDashboardPage() {
             <Icon name="alert" className="ic ic-lg" />
           </div>
           <div>
-            <b>2</b>
+            <b>{stats.urgent}</b>
             <span>Perlu perhatian segera</span>
           </div>
         </div>
       </section>
 
-      <div className="alert alert-danger">
-        <Icon name="alert" />
-        <p className="small">
-          <b>2 pasien memiliki tanda bahaya (red flag)</b> pada jawaban anamnesis. Tanda ini hanya
-          penanda untuk ditinjau dokter, bukan diagnosis.
-        </p>
-      </div>
+      {stats.urgent > 0 && (
+        <div className="alert alert-danger">
+          <Icon name="alert" />
+          <p className="small">
+            <b>{stats.urgent} pasien memiliki tanda bahaya (red flag / trauma)</b> pada jawaban
+            anamnesis. Tanda ini hanya penanda untuk ditinjau dokter, bukan diagnosis.
+          </p>
+        </div>
+      )}
 
       <div className="grid grid-main">
         <section className="card" id="antrean">
@@ -169,8 +272,8 @@ export default function DoctorDashboardPage() {
             <div className="tabs">
               {[
                 { key: 'semua', label: 'Semua' },
+                { key: 'menunggu', label: 'Menunggu' },
                 { key: 'selesai', label: 'Selesai' },
-                { key: 'menunggu', label: 'Belum diisi' },
               ].map((t) => (
                 <button
                   key={t.key}
@@ -191,83 +294,62 @@ export default function DoctorDashboardPage() {
                   <th>Pasien</th>
                   <th>Keluhan utama</th>
                   <th>Sistem organ</th>
-                  <th>Anamnesis</th>
+                  <th>Status</th>
                   <th>Prioritas</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody>
-                {filteredPatients.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <div className={p.id === 'SA' ? 'user-chip' : 'pt'}>
-                        <div className="avatar">{p.initials}</div>
-                        <div>
-                          <b>{p.name}</b>
-                          <div className="xs muted">{p.meta}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Keluhan">
-                      {p.keluhan === '—' ? <span className="muted">—</span> : p.keluhan}
-                    </td>
-                    <td data-label="Sistem organ">
-                      {p.organ === '—' ? <span className="muted">—</span> : p.organ}
-                    </td>
-                    <td data-label="Anamnesis">
-                      {p.anamnesisStatus === 'selesai' ? (
-                        <span className="badge badge-success">
-                          {p.id !== 'SA' && <span className="dot" />}Selesai
-                        </span>
-                      ) : (
-                        <span className="badge badge-warn">
-                          <span className="dot" />
-                          Belum diisi
-                        </span>
-                      )}
-                    </td>
-                    <td data-label="Prioritas">
-                      <span
-                        className={`badge ${
-                          p.prioritas === 'danger'
-                            ? 'badge-danger'
-                            : p.prioritas === 'warn'
-                            ? 'badge-warn'
-                            : 'badge-neutral'
-                        }`}
-                      >
-                        {p.prioritasLabel}
-                      </span>
-                    </td>
-                    <td>
-                      {p.anamnesisStatus === 'selesai' ? (
-                        <Link href="/doctor/summary" className="btn btn-outline btn-sm">
-                          {p.id === 'SA' ? 'Lihat ringkasan' : 'Tinjau'}
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() =>
-                            alert(
-                              p.id === 'SE'
-                                ? `Pengingat WhatsApp dikirim ke ${p.name}.`
-                                : `Membuka mode pengisian dibantu petugas untuk ${p.name}.`
-                            )
-                          }
-                        >
-                          {p.id === 'SE' ? 'Kirim pengingat' : 'Bantu isi di klinik'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {filteredPatients.length === 0 && (
+                {loading ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                      Tidak ada pasien yang cocok dengan pencarian/filter.
+                      Memuat antrean dari Supabase...
                     </td>
                   </tr>
+                ) : filteredRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', color: 'var(--muted)' }}>
+                      Belum ada sesi anamnesis masuk di database.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredRows.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <div className="user-chip">
+                          <div className="avatar">{p.initials}</div>
+                          <div>
+                            <b>{p.name}</b>
+                            <div className="xs muted">{p.meta}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td data-label="Keluhan">{p.keluhan}</td>
+                      <td data-label="Sistem organ">{p.organ}</td>
+                      <td data-label="Status">
+                        {p.isDone ? (
+                          <span className="badge badge-success">
+                            Selesai {p.confirmedIcd ? `(${p.confirmedIcd})` : ''}
+                          </span>
+                        ) : (
+                          <span className="badge badge-warn">
+                            <span className="dot" />
+                            Menunggu
+                          </span>
+                        )}
+                      </td>
+                      <td data-label="Prioritas">
+                        <span className={`badge ${p.isUrgent ? 'badge-danger' : 'badge-neutral'}`}>
+                          {p.prioritasLabel}
+                        </span>
+                      </td>
+                      <td>
+                        <Link href={`/doctor/summary?id=${p.id}`} className="btn btn-outline btn-sm">
+                          {p.isDone ? 'Lihat ringkasan' : 'Tinjau'}
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -282,42 +364,17 @@ export default function DoctorDashboardPage() {
                 Sebaran sistem organ
               </h2>
             </div>
-            <div className="bar-row">
-              <div className="bar-top">
-                <span>Respirasi</span>
-                <span>5</span>
+            {organDistribution.map((item) => (
+              <div className="bar-row" key={item.label}>
+                <div className="bar-top">
+                  <span>{item.label}</span>
+                  <span>{item.count}</span>
+                </div>
+                <div className={`bar ${item.label === 'Lainnya' ? 'warn' : ''}`}>
+                  <i style={{ width: `${item.pct}%` }} />
+                </div>
               </div>
-              <div className="bar">
-                <i style={{ width: '80%' }} />
-              </div>
-            </div>
-            <div className="bar-row">
-              <div className="bar-top">
-                <span>Kardiovaskular</span>
-                <span>3</span>
-              </div>
-              <div className="bar">
-                <i style={{ width: '55%' }} />
-              </div>
-            </div>
-            <div className="bar-row">
-              <div className="bar-top">
-                <span>Pencernaan</span>
-                <span>2</span>
-              </div>
-              <div className="bar">
-                <i style={{ width: '35%' }} />
-              </div>
-            </div>
-            <div className="bar-row">
-              <div className="bar-top">
-                <span>Lainnya</span>
-                <span>2</span>
-              </div>
-              <div className="bar warn">
-                <i style={{ width: '35%' }} />
-              </div>
-            </div>
+            ))}
           </section>
 
           <section className="card" id="rekam-medis">

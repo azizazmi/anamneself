@@ -1,58 +1,193 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Icon } from '@/components/Icons';
 import { DEFAULT_PATIENT_DATA, evaluateCDSS } from '@/lib/cdssEngine';
 
-export default function DoctorSummaryPage() {
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+
+function calcAge(birthDate) {
+  if (!birthDate) return null;
+  const diff = Date.now() - new Date(birthDate).getTime();
+  return Math.max(0, Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000)));
+}
+
+function DoctorSummaryContent() {
+  const searchParams = useSearchParams();
+  const sessionIdParam = searchParams.get('id');
+
+  const [session, setSession] = useState(null);
   const [patientData, setPatientData] = useState(DEFAULT_PATIENT_DATA);
+  const [loading, setLoading] = useState(true);
   const [slideIdx, setSlideIdx] = useState(0);
   const [selectedDxId, setSelectedDxId] = useState(null);
   const [doctorNotes, setDoctorNotes] = useState('');
-  const [savedToast, setSavedToast] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem('anamneself_data');
-      if (raw) {
-        setPatientData(JSON.parse(raw));
-      }
-    } catch {
-      // fallback to DEFAULT_PATIENT_DATA
-    }
-  }, []);
+    const loadSession = async () => {
+      setLoading(true);
+      try {
+        let targetId = sessionIdParam;
+        if (!targetId) {
+          const listRes = await fetch(`${API_URL}/anamnesis`);
+          const listJson = await listRes.json();
+          if (listJson?.success && listJson.data?.length > 0) {
+            targetId = listJson.data[0].id;
+          }
+        }
 
-  const { redFlagInfo, topDiagnoses } = useMemo(
+        if (targetId) {
+          const res = await fetch(`${API_URL}/anamnesis/${targetId}`);
+          const json = await res.json();
+          if (json?.success && json.data) {
+            const s = json.data;
+            setSession(s);
+            setDoctorNotes(s.doctor_notes || '');
+            if (s.confirmed_disease_id) setSelectedDxId(s.confirmed_disease_id);
+
+            let parsed = null;
+            try {
+              if (s.summary_text) parsed = JSON.parse(s.summary_text);
+            } catch {
+              parsed = null;
+            }
+
+            if (parsed) {
+              setPatientData(parsed);
+            } else {
+              const slug = (s.complaint?.slug || 'sakit-kepala').replace(/-/g, '_');
+              setPatientData({
+                moduleId: slug,
+                keluhanUtama: s.complaint?.title || 'Anamnesis',
+                codes: s.selected_codes || [],
+                isTraumaGate: s.is_trauma_gate,
+                isRedFlagEmergency: s.has_red_flag,
+                summaryPairs: (s.selected_options || []).map((o) => ({
+                  label: o.category || o.code,
+                  value: o.label,
+                })),
+              });
+            }
+            setLoading(false);
+            return;
+          }
+        }
+
+        const raw = localStorage.getItem('anamneself_data');
+        if (raw) setPatientData(JSON.parse(raw));
+      } catch (err) {
+        console.error('Gagal memuat sesi:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadSession();
+  }, [sessionIdParam]);
+
+  const { redFlagInfo, topDiagnoses: clientDx } = useMemo(
     () => evaluateCDSS(patientData),
     [patientData]
   );
 
-  // Default pilih diagnosis peringkat #1 jika belum dipilih manual
+  // Gabungkan UUID disease_id dari database dengan detail CDSS lokal
+  const topDiagnoses = useMemo(() => {
+    const dbList = session?.possible_diagnoses || [];
+    if (clientDx.length === 0 && dbList.length > 0) {
+      return dbList.map((d) => ({
+        id: d.disease_id,
+        disease_id: d.disease_id,
+        name: d.name,
+        icd: d.icd10_code || '-',
+        skdi: d.competency_level || '',
+        intiCount: d.i_count,
+        pendukungCount: d.p_count,
+        risikoCount: d.r_count,
+        status: d.status,
+        percent: d.percent || 50,
+        matchedCodes: (d.matched_criteria || []).map((m) => m.code),
+        matchedLabels: (d.matched_criteria || []).map((m) => ({
+          code: m.code,
+          label: m.label,
+          tag: m.strength === 'I' ? 'Inti (I)' : m.strength === 'P' ? 'Pendukung (P)' : 'Risiko (R)',
+          weight: m.strength === 'I' ? 3 : m.strength === 'P' ? 2 : 1,
+        })),
+        pxFisik: d.physical_exam_recs || [],
+        pxPenunjang: d.supporting_exam_recs || [],
+      }));
+    }
+
+    return clientDx.map((dx) => {
+      const dbMatch = dbList.find(
+        (d) => d.name?.toLowerCase() === dx.name?.toLowerCase() || d.icd10_code === dx.icd
+      );
+      return {
+        ...dx,
+        disease_id: dbMatch?.disease_id || null,
+      };
+    });
+  }, [clientDx, session]);
+
   const activeDxForExam = useMemo(() => {
     if (selectedDxId) {
-      const found = topDiagnoses.find((dx) => dx.id === selectedDxId);
+      const found = topDiagnoses.find(
+        (dx) => dx.id === selectedDxId || dx.disease_id === selectedDxId
+      );
       if (found) return found;
     }
     return topDiagnoses[slideIdx] || topDiagnoses[0] || null;
   }, [selectedDxId, topDiagnoses, slideIdx]);
 
-  const effectiveSelectedId = selectedDxId || (topDiagnoses[0]?.id ?? null);
+  const effectiveSelectedId =
+    selectedDxId || (topDiagnoses[0]?.disease_id || topDiagnoses[0]?.id || null);
 
-  const handleSave = () => {
-    setSavedToast(true);
-    alert(
-      `Data anamnesis dan diagnosis kerja (${
-        activeDxForExam ? `${activeDxForExam.name} - ${activeDxForExam.icd}` : 'Belum dipilih'
-      }) berhasil diverifikasi dan disimpan ke rekam medis.`
-    );
+  const handleSave = async () => {
+    if (!session?.id) {
+      alert(
+        `Mode lokal: ${
+          activeDxForExam ? `${activeDxForExam.name} (${activeDxForExam.icd})` : 'Belum dipilih'
+        } diverifikasi.`
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      const user = JSON.parse(localStorage.getItem('anamneself_user') || 'null');
+      const res = await fetch(`${API_URL}/anamnesis/${session.id}/confirm`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          doctor_id: user?.role === 'doctor' ? user.id : null,
+          confirmed_disease_id: activeDxForExam?.disease_id || null,
+          confirmed_icd10_code: activeDxForExam?.icd || null,
+          doctor_notes: doctorNotes,
+        }),
+      });
+      const json = await res.json();
+      if (json?.success && json.data) {
+        setSession((prev) => ({ ...prev, ...json.data }));
+        alert(
+          `Data anamnesis dan diagnosis kerja (${
+            activeDxForExam ? `${activeDxForExam.name} - ${activeDxForExam.icd}` : '-'
+          }) berhasil diverifikasi dan disimpan ke database.`
+        );
+      }
+    } catch (err) {
+      alert('Gagal menyimpan ke server: ' + err.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCopy = () => {
+    const patientName = session?.patient?.full_name || 'Pasien Sintetis A';
     const lines = [
       'ANAMNESELF — RINGKASAN ANAMNESIS & CDSS',
-      `Pasien: Pasien Sintetis A (No. RM: DEMO-0001)`,
+      `Pasien: ${patientName}`,
       `Keluhan Utama: ${patientData.keluhanUtama || '-'}`,
       `Status Triase: ${redFlagInfo.badge}`,
       `Diagnosis Kerja: ${
@@ -69,13 +204,7 @@ export default function DoctorSummaryPage() {
 
   const navItems = [
     { href: '/doctor', label: 'Dashboard', icon: 'home' },
-    {
-      href: '/doctor#antrean',
-      label: 'Antrean Pasien',
-      icon: 'users',
-      badge: '18',
-      badgeClass: 'badge-info',
-    },
+    { href: '/doctor#antrean', label: 'Antrean Pasien', icon: 'users' },
     { href: '/doctor/summary', label: 'Ringkasan Anamnesis', icon: 'file', active: true },
     { href: '/doctor#rekam-medis', label: 'Rekam Medis Klinik', icon: 'database' },
   ];
@@ -89,6 +218,22 @@ export default function DoctorSummaryPage() {
 
   const modId = patientData.moduleId || 'sakit_kepala';
   const isSakitKepala = modId === 'sakit_kepala' && !patientData.summaryPairs;
+
+  const patientName = session?.patient?.full_name || 'Pasien Sintetis A';
+  const patientInitials =
+    patientName
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0].toUpperCase())
+      .join('') || 'SA';
+  const age = calcAge(session?.patient?.birth_date);
+  const genderLabel =
+    session?.patient?.gender === 'P'
+      ? 'Perempuan'
+      : session?.patient?.gender === 'L'
+      ? 'Laki-laki'
+      : 'Belum diisi';
 
   return (
     <AppShell
@@ -108,13 +253,12 @@ export default function DoctorSummaryPage() {
         </Link>
       }
     >
-      {/* HEADER PASIEN */}
       <div className="page-head">
         <div className="row" style={{ gap: '1rem' }}>
-          <div className="avatar avatar-lg">SA</div>
+          <div className="avatar avatar-lg">{patientInitials}</div>
           <div>
             <div className="row" style={{ gap: '.5rem' }}>
-              <h1>Pasien Sintetis A</h1>
+              <h1>{loading ? 'Memuat...' : patientName}</h1>
               <span
                 className={`badge ${redFlagInfo.isRedFlag ? 'badge-danger' : 'badge-neutral'}`}
                 id="head-triase-badge"
@@ -122,9 +266,17 @@ export default function DoctorSummaryPage() {
                 <Icon name={redFlagInfo.isRedFlag ? 'alert' : 'shield'} className="ic ic-sm" />
                 {redFlagInfo.badge}
               </span>
-              {savedToast && <span className="badge badge-success">Terverifikasi</span>}
+              {session?.status === 'completed' && (
+                <span className="badge badge-success">
+                  Terverifikasi ({session.confirmed_icd10_code || 'OK'})
+                </span>
+              )}
             </div>
-            <p className="small">34 th · Laki-laki · No. RM: DEMO-0001 · Kunjungan Terjadwal Hari Ini</p>
+            <p className="small">
+              {age !== null ? `${age} th · ` : ''}
+              {genderLabel}
+              {session?.id ? ` · ID Sesi: #${session.id.slice(0, 8)}` : ' · Mode Demo'}
+            </p>
           </div>
         </div>
         <div className="row no-print">
@@ -132,9 +284,14 @@ export default function DoctorSummaryPage() {
             <Icon name="printer" className="ic ic-sm" />
             Cetak
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleSave}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleSave}
+            disabled={saving}
+          >
             <Icon name="check" className="ic ic-sm" />
-            Verifikasi &amp; Simpan
+            {saving ? 'Menyimpan...' : 'Verifikasi & Simpan'}
           </button>
         </div>
       </div>
@@ -149,7 +306,6 @@ export default function DoctorSummaryPage() {
         </p>
       </div>
 
-      {/* KONTEN UTAMA MENGALIR KE BAWAH */}
       <div className="flow-vertical">
         {/* 1. Keluhan Utama & Penyerta */}
         <section className="card">
@@ -158,7 +314,7 @@ export default function DoctorSummaryPage() {
               <Icon name="stetho" className="ic ic-sm" />
               Keluhan Utama
             </div>
-            <div className="row" id="dt-keluhan-utama" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
               <span className="badge badge-danger">
                 {patientData.keluhanUtama || 'Sakit kepala'}
               </span>
@@ -166,12 +322,12 @@ export default function DoctorSummaryPage() {
           </div>
 
           {isSakitKepala && (
-            <div id="keluhan-lain-wrap">
+            <div>
               <div className="sec-title" style={{ marginBottom: '0.5rem' }}>
                 <Icon name="stetho" className="ic ic-sm" />
                 Keluhan Penyerta Sistem Organ
               </div>
-              <div className="row" id="dt-keluhan-lain" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
                 <span className="badge badge-neutral">
                   {patientData.keluhanPenyerta || 'Tidak ada'}
                 </span>
@@ -182,12 +338,12 @@ export default function DoctorSummaryPage() {
 
         {/* Ringkasan Dinamis untuk Modul Batuk / Diare */}
         {!isSakitKepala && (
-          <section className="card" id="dynamic-summary-wrap">
+          <section className="card">
             <div className="sec-title">
               <Icon name="activity" className="ic ic-sm" />
               Detail Hasil Anamnesis Pasien
             </div>
-            <dl className="kv" id="dt-dynamic-kv">
+            <dl className="kv">
               {(patientData.summaryPairs || []).map((p, i) => (
                 <div key={i} style={{ display: 'contents' }}>
                   <dt>{p.label}</dt>
@@ -210,13 +366,13 @@ export default function DoctorSummaryPage() {
 
         {/* 2. Grid Dua Kolom untuk Anamnesis Lanjutan (Sakit Kepala) */}
         {isSakitKepala && (
-          <div className="anamnesis-grid" id="sakit-kepala-summary-wrap">
+          <div className="anamnesis-grid">
             <section className="card">
               <div className="sec-title">
                 <Icon name="activity" className="ic ic-sm" />
                 Karakteristik Sakit Kepala
               </div>
-              <dl className="kv" id="dt-rps">
+              <dl className="kv">
                 <dt>Lokasi keluhan</dt>
                 <dd>{patientData.lokasi}</dd>
                 <dt>Sensasi dirasakan</dt>
@@ -240,7 +396,7 @@ export default function DoctorSummaryPage() {
                   <Icon name="file" className="ic ic-sm" />
                   Screening Red Flag &amp; RPD
                 </div>
-                <dl className="kv" id="dt-rpd">
+                <dl className="kv">
                   <dt>Riwayat benturan kepala</dt>
                   <dd>
                     <span
@@ -275,7 +431,7 @@ export default function DoctorSummaryPage() {
                   <Icon name="users" className="ic ic-sm" />
                   Riwayat Keluarga &amp; Lingkungan Sekitar
                 </div>
-                <dl className="kv" id="dt-rpk">
+                <dl className="kv">
                   <dt>Riwayat keluarga / sekitar</dt>
                   <dd>{patientData.riwayatKeluarga}</dd>
                 </dl>
@@ -286,7 +442,7 @@ export default function DoctorSummaryPage() {
                   <Icon name="user" className="ic ic-sm" />
                   Kebiasaan &amp; Gaya Hidup
                 </div>
-                <dl className="kv" id="dt-sosial">
+                <dl className="kv">
                   <dt>Kebiasaan sehari-hari</dt>
                   <dd>{patientData.kebiasaan}</dd>
                 </dl>
@@ -298,7 +454,6 @@ export default function DoctorSummaryPage() {
         {/* Banner Triase / Red Flag Status */}
         <section
           className="card"
-          id="res-cds-alert"
           style={{
             borderColor: redFlagInfo.isRedFlag ? 'var(--danger-line)' : 'var(--teal)',
           }}
@@ -323,17 +478,16 @@ export default function DoctorSummaryPage() {
             Peringkat Diagnosis Banding (Matriks PPK FKTP)
           </div>
 
-          <div className="dx-carousel-wrapper" id="dx-carousel-wrapper">
+          <div className="dx-carousel-wrapper">
             <div className="dx-carousel-header">
               <div className="dx-progress-info">
-                <span id="dx-step-count">
+                <span>
                   {topDiagnoses.length === 0
                     ? 'Diagnosis 0 dari 0'
                     : `Diagnosis ${slideIdx + 1} dari ${topDiagnoses.length}`}
                 </span>
                 <div className="dx-progress-bar">
                   <i
-                    id="dx-step-bar"
                     style={{
                       width:
                         topDiagnoses.length === 0
@@ -347,7 +501,6 @@ export default function DoctorSummaryPage() {
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  id="btn-dx-prev"
                   disabled={slideIdx === 0 || topDiagnoses.length === 0}
                   onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
                 >
@@ -356,7 +509,6 @@ export default function DoctorSummaryPage() {
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  id="btn-dx-next"
                   disabled={slideIdx >= topDiagnoses.length - 1 || topDiagnoses.length === 0}
                   onClick={() => setSlideIdx((i) => Math.min(topDiagnoses.length - 1, i + 1))}
                 >
@@ -392,7 +544,8 @@ export default function DoctorSummaryPage() {
                 ) : (
                   topDiagnoses.map((item, idx) => {
                     const isMuncul = item.status === 'MUNCUL';
-                    const isChecked = effectiveSelectedId === item.id;
+                    const itemKey = item.disease_id || item.id;
+                    const isChecked = effectiveSelectedId === itemKey;
                     const statusLabel = isMuncul
                       ? 'Kandidat Utama'
                       : item.isExclusion
@@ -401,7 +554,7 @@ export default function DoctorSummaryPage() {
                     const badgeClass = isMuncul ? 'badge-info' : 'badge-warn';
 
                     return (
-                      <div className="dx-carousel-slide" key={item.id}>
+                      <div className="dx-carousel-slide" key={itemKey}>
                         <div
                           className={`dx ${isChecked ? 'sel' : ''}`}
                           style={{
@@ -539,7 +692,7 @@ export default function DoctorSummaryPage() {
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              onChange={() => setSelectedDxId(item.id)}
+                              onChange={() => setSelectedDxId(itemKey)}
                             />
                             <b>Pilih {item.name} sebagai diagnosis kerja</b>
                           </label>
@@ -556,12 +709,8 @@ export default function DoctorSummaryPage() {
             <Icon name="info" className="ic ic-sm" />
             <span>
               <b>Aturan Peringkat:</b> Diagnosis berstatus <b>Kandidat Utama</b> memenuhi minimal 1
-              kriteria Inti (I) dan 1 Pendukung (P) serta syarat wajib modul (demam/PEN01 untuk
-              infeksi tertentu, batuk ≥ 2 minggu untuk TB, diare &gt; 1 bulan untuk HIV, diare &gt;
-              2 minggu untuk malabsorbsi), diurutkan berdasarkan jumlah Inti, lalu Pendukung, lalu
-              Risiko. Diagnosis dengan Inti ≥ 1 namun belum lengkap atau Gangguan Somatoform
-              (eksklusi, ≥ 3 kriteria) tampil sebagai <b>Pertimbangan</b>. Red flag &amp; gate
-              trauma tidak ikut diskoring.
+              kriteria Inti (I) dan 1 Pendukung (P) serta syarat wajib modul, diurutkan berdasarkan
+              jumlah Inti, lalu Pendukung, lalu Risiko.
             </span>
           </p>
         </section>
@@ -575,7 +724,7 @@ export default function DoctorSummaryPage() {
             </div>
 
             <b className="small">Pemeriksaan Fisik Terarah</b>
-            <ul className="checklist mt-1 mb-2" id="res-px-fisik">
+            <ul className="checklist mt-1 mb-2">
               {activeDxForExam?.pxFisik?.length ? (
                 activeDxForExam.pxFisik.map((pf, i) => (
                   <li key={i}>
@@ -587,15 +736,14 @@ export default function DoctorSummaryPage() {
                 <li>
                   <Icon name="info" className="ic ic-sm" />
                   <span>
-                    Pemeriksaan fisik terarah sesuai standar PPK dokter umum (tidak dimodelkan di
-                    matriks keluhan ini).
+                    Pemeriksaan fisik terarah sesuai standar PPK dokter umum.
                   </span>
                 </li>
               )}
             </ul>
 
             <b className="small">Pemeriksaan Penunjang (FKTP)</b>
-            <ul className="checklist mt-1" id="res-px-penunjang">
+            <ul className="checklist mt-1">
               {activeDxForExam?.pxPenunjang?.length ? (
                 activeDxForExam.pxPenunjang.map((pp, i) => (
                   <li key={i}>
@@ -622,8 +770,8 @@ export default function DoctorSummaryPage() {
                 Dokumentasi Klinis
               </div>
               <p className="small mb-2">
-                Setelah diagnosis kerja diverifikasi dokter, data kode ICD-10 dan butir temuan dapat
-                dipindahkan ke rekam medis klinik.
+                Setelah diagnosis kerja diverifikasi dokter, data kode ICD-10 dan butir temuan
+                disimpan ke tabel <code>anamnesis_sessions</code> di Supabase.
               </p>
               <div className="field">
                 <label htmlFor="doc-notes">Catatan Dokter (Opsional)</label>
@@ -638,9 +786,14 @@ export default function DoctorSummaryPage() {
               </div>
             </div>
             <div className="grid" style={{ gap: '.6rem', marginTop: '.5rem' }}>
-              <button type="button" className="btn btn-primary btn-block" onClick={handleSave}>
+              <button
+                type="button"
+                className="btn btn-primary btn-block"
+                onClick={handleSave}
+                disabled={saving}
+              >
                 <Icon name="check" className="ic ic-sm" />
-                Konfirmasi &amp; Simpan ke Rekam Medis
+                {saving ? 'Menyimpan...' : 'Konfirmasi & Simpan ke Rekam Medis'}
               </button>
               <button type="button" className="btn btn-outline btn-block" onClick={handleCopy}>
                 Salin Ringkasan
@@ -650,5 +803,13 @@ export default function DoctorSummaryPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+export default function DoctorSummaryPage() {
+  return (
+    <Suspense fallback={<div style={{ padding: '2rem' }}>Memuat ringkasan anamnesis...</div>}>
+      <DoctorSummaryContent />
+    </Suspense>
   );
 }

@@ -11,57 +11,70 @@ export default function LoginPage() {
   const [role, setRole] = useState('pasien');
   const [isRegister, setIsRegister] = useState(false);
   const [fullName, setFullName] = useState('');
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(false);
+  const [email, setEmail] = useState('');
+  const [gender, setGender] = useState('L');
+  const [birthDate, setBirthDate] = useState('');
+  const [phone, setPhone] = useState('');
+  const [strNumber, setStrNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const apiRole = role === 'dokter' ? 'doctor' : 'patient';
+
+  const doAuthRequest = async (endpoint, body) => {
+    const res = await fetch(`${API_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || 'Autentikasi gagal');
+    }
+    localStorage.setItem('anamneself_user', JSON.stringify(json.data));
+    router.push(json.data.role === 'doctor' ? '/doctor' : '/patient');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
-    const apiRole = role === 'dokter' ? 'doctor' : 'patient';
-
-    // Coba autentikasi ke backend jika tersedia; jika offline atau mode demo, langsung masuk
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 1500);
-
-      const endpoint = isRegister ? '/auth/register' : '/auth/login';
-      const body = isRegister
-        ? { full_name: fullName, email: identifier, role: apiRole }
-        : { email: identifier };
-
-      const res = await fetch(`${API_URL}${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-
-      const json = await res.json();
-      if (json?.success && json.data) {
-        localStorage.setItem('anamneself_user', JSON.stringify(json.data));
-        router.push(json.data.role === 'doctor' ? '/doctor' : '/patient');
-        return;
+      if (isRegister) {
+        await doAuthRequest('/auth/register', {
+          full_name: fullName,
+          email,
+          role: apiRole,
+          gender,
+          birth_date: birthDate || null,
+          phone: phone || null,
+          str_number: apiRole === 'doctor' ? strNumber || null : null,
+        });
+      } else {
+        await doAuthRequest('/auth/login', {
+          email,
+          role: apiRole,
+        });
       }
-    } catch {
-      // Backend tidak aktif / mode demo: lanjutkan dengan data sintetis
+    } catch (err) {
+      setError(err.message || 'Gagal terhubung ke server backend');
     } finally {
       setLoading(false);
     }
+  };
 
-    // Mode demo fallback (sesuai prototipe)
-    const demoUser = {
-      full_name: fullName || (role === 'dokter' ? 'dr. Hayyu Nur Fathimah Hadi' : 'Pasien Sintetis A'),
-      email: identifier || (role === 'dokter' ? 'dokter@klinikfirdaus.id' : 'pasien@anamneself.id'),
-      role: apiRole,
-    };
-    localStorage.setItem('anamneself_user', JSON.stringify(demoUser));
-    router.push(role === 'dokter' ? '/doctor' : '/patient');
+  const handleDemoLogin = async (demoRole) => {
+    setError('');
+    setLoading(true);
+    try {
+      const demoEmail =
+        demoRole === 'doctor' ? 'dokter@klinikfirdaus.id' : 'pasien@anamneself.id';
+      await doAuthRequest('/auth/login', { email: demoEmail, role: demoRole });
+    } catch (err) {
+      setError(err.message || 'Gagal masuk akun demo');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -106,17 +119,17 @@ export default function LoginPage() {
         </div>
 
         <div className="auth-foot">
-          Prototipe antarmuka · Hackathon Deeptech 2026 · Universitas Muhammadiyah Yogyakarta
+          AnamneSelf · Hackathon Deeptech 2026 · Universitas Muhammadiyah Yogyakarta
         </div>
       </aside>
 
       <main className="auth-main">
         <div className="auth-box">
-          <h2>{isRegister ? 'Daftar Pasien Baru' : 'Selamat datang'}</h2>
+          <h2>{isRegister ? 'Daftar Akun Baru' : 'Selamat datang'}</h2>
           <p className="muted small mt-1">
             {isRegister
-              ? 'Buat akun untuk mengisi self-anamnesis sebelum kunjungan.'
-              : 'Masuk untuk melanjutkan ke AnamneSelf.'}
+              ? 'Lengkapi data diri untuk mendaftar ke database AnamneSelf.'
+              : 'Masuk menggunakan email terdaftar di AnamneSelf.'}
           </p>
 
           {error && (
@@ -134,7 +147,10 @@ export default function LoginPage() {
                   name="role"
                   value="pasien"
                   checked={role === 'pasien'}
-                  onChange={() => setRole('pasien')}
+                  onChange={() => {
+                    setRole('pasien');
+                    setError('');
+                  }}
                 />
                 <span>
                   <Icon name="user" className="ic ic-sm" />
@@ -147,7 +163,10 @@ export default function LoginPage() {
                   name="role"
                   value="dokter"
                   checked={role === 'dokter'}
-                  onChange={() => setRole('dokter')}
+                  onChange={() => {
+                    setRole('dokter');
+                    setError('');
+                  }}
                 />
                 <span>
                   <Icon name="stetho" className="ic ic-sm" />
@@ -162,76 +181,102 @@ export default function LoginPage() {
             </p>
 
             {isRegister && (
-              <div className="field">
-                <label htmlFor="fullname">Nama Lengkap</label>
-                <div className="input-icon">
-                  <Icon name="user" />
-                  <input
-                    className="input"
-                    id="fullname"
-                    type="text"
-                    placeholder="Contoh: Pasien Sintetis A"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    required
-                  />
+              <>
+                <div className="field">
+                  <label htmlFor="fullname">Nama Lengkap</label>
+                  <div className="input-icon">
+                    <Icon name="user" />
+                    <input
+                      className="input"
+                      id="fullname"
+                      type="text"
+                      placeholder="Contoh: Siti Aminah"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-              </div>
+
+                <div className="form-row">
+                  <div className="field">
+                    <label htmlFor="gender">Jenis Kelamin</label>
+                    <select
+                      id="gender"
+                      className="select"
+                      value={gender}
+                      onChange={(e) => setGender(e.target.value)}
+                    >
+                      <option value="L">Laki-laki (L)</option>
+                      <option value="P">Perempuan (P)</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="birthDate">Tanggal Lahir</label>
+                    <input
+                      id="birthDate"
+                      type="date"
+                      className="input"
+                      value={birthDate}
+                      onChange={(e) => setBirthDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="phone">No. Telepon / WhatsApp</label>
+                  <div className="input-icon">
+                    <Icon name="phone" />
+                    <input
+                      className="input"
+                      id="phone"
+                      type="tel"
+                      placeholder="0812xxxxxxxx"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {role === 'dokter' && (
+                  <div className="field">
+                    <label htmlFor="str">Nomor STR Dokter</label>
+                    <div className="input-icon">
+                      <Icon name="shield" />
+                      <input
+                        className="input"
+                        id="str"
+                        type="text"
+                        placeholder="Nomor STR aktif"
+                        value={strNumber}
+                        onChange={(e) => setStrNumber(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                )}
+              </>
             )}
 
             <div className="field">
               <label htmlFor="id" id="id-label">
-                Email / NIK
+                Email
               </label>
               <div className="input-icon">
                 <Icon name="mail" />
                 <input
                   className="input"
                   id="id"
-                  type="text"
-                  placeholder="nama@email.com"
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  type="email"
+                  placeholder={
+                    role === 'dokter' ? 'dokter@klinikfirdaus.id' : 'pasien@anamneself.id'
+                  }
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
                 />
               </div>
             </div>
-
-            <div className="field">
-              <div className="row between">
-                <label htmlFor="pw">Kata sandi</label>
-                {!isRegister && (
-                  <a href="#" className="small strong" style={{ color: 'var(--primary)' }}>
-                    Lupa sandi?
-                  </a>
-                )}
-              </div>
-              <div className="input-icon">
-                <Icon name="lock" />
-                <input
-                  className="input"
-                  id="pw"
-                  type="password"
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            {!isRegister && (
-              <label className="check mb-2">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                />{' '}
-                Ingat saya di perangkat ini
-              </label>
-            )}
 
             <button
               className="btn btn-primary btn-lg btn-block"
@@ -252,15 +297,34 @@ export default function LoginPage() {
             }}
             className="btn btn-outline btn-block"
           >
-            {isRegister ? 'Sudah punya akun? Masuk' : 'Daftar sebagai pasien baru'}
+            {isRegister ? 'Sudah punya akun? Masuk' : 'Daftar akun baru'}
           </button>
 
-          <div className="alert alert-info mt-3">
-            <Icon name="info" />
-            <p className="small">
-              <b>Mode demo.</b> Isi kolom apa saja, lalu tekan Masuk. Semua data pada prototipe
-              ini adalah data sintetis.
-            </p>
+          <div className="alert alert-info mt-3" style={{ flexDirection: 'column', gap: '.6rem' }}>
+            <div className="row" style={{ gap: '.5rem' }}>
+              <Icon name="info" />
+              <p className="small">
+                <b>Akun Demo Database:</b> Masuk cepat dengan data tersimpan di Supabase.
+              </p>
+            </div>
+            <div className="row" style={{ width: '100%' }}>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm grow"
+                disabled={loading}
+                onClick={() => handleDemoLogin('patient')}
+              >
+                Demo Pasien
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm grow"
+                disabled={loading}
+                onClick={() => handleDemoLogin('doctor')}
+              >
+                Demo Dokter
+              </button>
+            </div>
           </div>
         </div>
       </main>
