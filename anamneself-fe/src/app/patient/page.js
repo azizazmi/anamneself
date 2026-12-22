@@ -23,7 +23,7 @@ export default function PatientDashboardPage() {
 
   useEffect(() => {
     const stored = getStoredUser();
-    if (!stored?.id) {
+    if (!stored?.id || stored.role !== 'patient') {
       router.replace('/login');
       return;
     }

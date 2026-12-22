@@ -31,23 +31,58 @@ function renderQuestionLabel(label) {
   );
 }
 
+function getDraftKey(userId, modId) {
+  const slug = modId.replace(/_/g, '-');
+  return `anamneself_draft_${userId}_${slug}`;
+}
+
 export default function AnamnesisWizardPage() {
   const router = useRouter();
   const [user, setUser] = useState(null);
+  const [patientIdSnapshot, setPatientIdSnapshot] = useState(null);
   const [complaints, setComplaints] = useState([]);
   const [moduleId, setModuleId] = useState('sakit_kepala');
   const [curStep, setCurStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [agreed, setAgreed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftReady, setDraftReady] = useState(false);
+
+  const loadDraftForModule = (userId, modId) => {
+    try {
+      const raw = localStorage.getItem(getDraftKey(userId, modId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const hasProgress =
+          (parsed.curStep && parsed.curStep > 0) ||
+          (parsed.answers && Object.keys(parsed.answers).length > 0);
+        if (hasProgress) {
+          setAnswers(parsed.answers || {});
+          setCurStep(typeof parsed.curStep === 'number' ? parsed.curStep : 0);
+          if (parsed.patient_id) setPatientIdSnapshot(parsed.patient_id);
+          setDraftRestored(true);
+          return;
+        }
+      }
+    } catch {
+      // ignore malformed draft
+    }
+    setAnswers({});
+    setCurStep(0);
+    setDraftRestored(false);
+  };
 
   useEffect(() => {
     const stored = getStoredUser();
-    if (!stored?.id) {
+    if (!stored?.id || stored.role !== 'patient') {
       router.replace('/login');
       return;
     }
     setUser(stored);
+    setPatientIdSnapshot(stored.id);
+    loadDraftForModule(stored.id, 'sakit_kepala');
+    setDraftReady(true);
 
     fetch(`${API_URL}/diseases/complaints`)
       .then((res) => res.json())
@@ -86,6 +121,31 @@ export default function AnamnesisWizardPage() {
     return codes;
   }, [steps, answers]);
 
+  // Auto-save draft ke localStorage setiap ada perubahan progres
+  useEffect(() => {
+    if (!draftReady || !patientIdSnapshot) return;
+    const key = getDraftKey(patientIdSnapshot, moduleId);
+    const hasProgress = curStep > 0 || Object.keys(answers).length > 0;
+    if (!hasProgress) return;
+
+    try {
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          moduleId,
+          slug: moduleId.replace(/_/g, '-'),
+          patient_id: patientIdSnapshot,
+          curStep,
+          answers,
+          selected_codes: allSelectedCodes,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [draftReady, patientIdSnapshot, moduleId, curStep, answers, allSelectedCodes]);
+
   const isQuestionVisible = (q) => {
     if (!q.showIfCode) return true;
     return Object.values(answers).some((arr) => arr.includes(q.showIfCode));
@@ -93,9 +153,27 @@ export default function AnamnesisWizardPage() {
 
   const handleModuleChange = (newModId) => {
     setModuleId(newModId);
+    setAgreed(false);
+    const activePatientId = patientIdSnapshot || user?.id;
+    if (activePatientId) {
+      setPatientIdSnapshot(activePatientId);
+      loadDraftForModule(activePatientId, newModId);
+    } else {
+      setAnswers({});
+      setCurStep(0);
+      setDraftRestored(false);
+    }
+  };
+
+  const handleResetDraft = () => {
+    const activePatientId = patientIdSnapshot || user?.id;
+    if (activePatientId) {
+      localStorage.removeItem(getDraftKey(activePatientId, moduleId));
+    }
     setAnswers({});
     setCurStep(0);
     setAgreed(false);
+    setDraftRestored(false);
   };
 
   const handleOptionChange = (q, opt) => {
@@ -232,36 +310,9 @@ export default function AnamnesisWizardPage() {
     };
   };
 
-  const persistSessionToDb = async (payload) => {
-    const matchedComplaint = complaints.find(
-      (c) => c.slug.replace(/-/g, '_') === payload.moduleId
-    );
-    const res = await fetch(`${API_URL}/anamnesis/submit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        complaint_id: matchedComplaint?.id || undefined,
-        complaint_slug: payload.moduleId.replace(/_/g, '-'),
-        patient_id: user?.id || null,
-        selected_codes: payload.codes,
-        unknown_codes: [],
-        summary_text: JSON.stringify(payload),
-      }),
-    });
-    const json = await res.json();
-    if (json?.success && json.data?.id) {
-      localStorage.setItem('anamneself_last_session_id', json.data.id);
-    }
-  };
-
-  const triggerRedFlagRedirect = async () => {
+  const triggerRedFlagRedirect = () => {
     const payload = buildPatientPayload();
-    localStorage.setItem('anamneself_data', JSON.stringify(payload));
-    try {
-      await persistSessionToDb(payload);
-    } catch (err) {
-      console.error('Gagal menyimpan sesi red flag:', err);
-    }
+    sessionStorage.setItem('anamneself_data', JSON.stringify(payload));
     router.push('/patient/redflag-warning');
   };
 
@@ -314,8 +365,37 @@ export default function AnamnesisWizardPage() {
     setSubmitting(true);
     try {
       const payload = buildPatientPayload();
-      localStorage.setItem('anamneself_data', JSON.stringify(payload));
-      await persistSessionToDb(payload);
+      const matchedComplaint = complaints.find(
+        (c) => c.slug.replace(/-/g, '_') === payload.moduleId
+      );
+      const effectivePatientId = patientIdSnapshot || user?.id || null;
+
+      const res = await fetch(`${API_URL}/anamnesis/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          complaint_id: matchedComplaint?.id || undefined,
+          complaint_slug: payload.moduleId.replace(/_/g, '-'),
+          patient_id: effectivePatientId,
+          selected_codes: payload.codes,
+          unknown_codes: [],
+          summary_text: JSON.stringify(payload),
+          is_confirmed_by_patient: true,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Gagal mengirim data anamnesis ke server.');
+      }
+
+      sessionStorage.setItem('anamneself_data', JSON.stringify(payload));
+      if (json.data?.id) {
+        sessionStorage.setItem('anamneself_last_session_id', json.data.id);
+      }
+      if (effectivePatientId) {
+        localStorage.removeItem(getDraftKey(effectivePatientId, payload.moduleId));
+      }
+
       router.push('/patient');
     } catch (err) {
       alert('Gagal mengirim anamnesis: ' + err.message);
@@ -433,6 +513,21 @@ export default function AnamnesisWizardPage() {
             </div>
           </div>
         </section>
+
+        {draftRestored && (
+          <div className="alert alert-info mb-2 row between">
+            <div className="row" style={{ gap: '.6rem' }}>
+              <Icon name="info" />
+              <p className="small">
+                <b>Draft dipulihkan.</b> Progres pengisian Anda sebelumnya tersimpan otomatis dan
+                belum dikirim ke dokter.
+              </p>
+            </div>
+            <button type="button" className="btn btn-outline btn-sm" onClick={handleResetDraft}>
+              Mulai Ulang
+            </button>
+          </div>
+        )}
 
         <div className="stepper" id="wizard-stepper" aria-hidden="true">
           {Array.from({ length: totalSteps }).map((_, idx) => (
@@ -579,7 +674,8 @@ export default function AnamnesisWizardPage() {
                 type="button"
                 className="btn btn-primary"
                 onClick={handleSubmit}
-                disabled={submitting}
+                disabled={!agreed || submitting}
+                style={!agreed ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
               >
                 <Icon name="check" className="ic ic-sm" />
                 {submitting ? 'Mengirim...' : 'Kirim ke dokter'}
