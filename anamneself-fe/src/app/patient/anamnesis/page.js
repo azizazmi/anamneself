@@ -566,28 +566,31 @@ export default function AnamnesisWizardPage() {
                     </div>
                   )}
 
-                  {q.groups &&
-                    q.groups.map((grp) => (
-                      <div key={grp.title}>
-                        <div className="organ-title">{grp.title}</div>
-                        <div className="chips">
-                          {grp.options.map((opt) => (
-                            <label className="chip" key={opt.code}>
-                              <input
-                                type={q.type}
-                                name={q.name}
-                                checked={selected.includes(opt.code)}
-                                onChange={() => handleOptionChange(q, opt)}
-                              />
-                              <span>{opt.text}</span>
-                            </label>
-                          ))}
+                  {q.groups && (
+                    <div className="organ-groups">
+                      {q.groups.map((grp) => (
+                        <div className="organ-group" key={grp.title}>
+                          <div className="organ-title">{grp.title}</div>
+                          <div className="chips">
+                            {grp.options.map((opt) => (
+                              <label className="chip" key={opt.code}>
+                                <input
+                                  type={q.type}
+                                  name={q.name}
+                                  checked={selected.includes(opt.code)}
+                                  onChange={() => handleOptionChange(q, opt)}
+                                />
+                                <span>{opt.text}</span>
+                              </label>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
+                  )}
 
                   {q.options && q.options.length > 0 && (
-                    <div className="chips" style={q.groups ? { marginTop: '1rem' } : undefined}>
+                    <div className={`chips ${q.groups ? 'chips-standalone' : ''}`}>
                       {q.options.map((opt) => (
                         <label className="chip" key={opt.code}>
                           <input

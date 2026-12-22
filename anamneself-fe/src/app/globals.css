@@ -1,4 +1,4 @@
-﻿/* =========================================================
+/* =========================================================
    AnamneSelf — Design System (prototipe frontend)
    ========================================================= */
 :root{
@@ -122,7 +122,7 @@ p{color:var(--ink-2)}
 .seg input:focus-visible+span{outline:3px solid var(--primary-200);outline-offset:-3px}
 
 /* Chips */
-.chips{display:flex;flex-wrap:wrap;gap:.5rem}
+.chips{display:flex;flex-wrap:wrap;gap:.625rem}
 .chip{position:relative;cursor:pointer}
 .chip input{position:absolute;opacity:0;inset:0;cursor:pointer}
 .chip span{
@@ -259,17 +259,19 @@ tbody tr:last-child td{border-bottom:0}
 .step{display:none;animation:fade .25s ease}
 .step.active{display:block}
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.q{padding:1rem 0;border-bottom:1px solid var(--line-2)}
+.q{padding:1.35rem 0;border-bottom:1px solid var(--line-2)}
 .q:last-child{border-bottom:0}
-.q>.label{display:block;margin-bottom:.6rem}
+.q>.label{display:block;margin-bottom:.85rem}
 .q-sub{margin-top:.75rem}
-.wizard-actions{display:flex;justify-content:space-between;gap:.75rem;margin-top:1.25rem}
+.wizard-actions{display:flex;justify-content:space-between;gap:.75rem;margin-top:1.5rem}
 .review{display:grid;gap:.6rem}
 .review-item{display:flex;justify-content:space-between;gap:1rem;padding:.7rem .9rem;background:var(--bg);border-radius:var(--radius-sm);font-size:.9rem}
 .review-item b{color:var(--ink)}
 .review-item span{color:var(--ink-2);text-align:right}
-.organ-title{font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--primary-700);margin:1rem 0 .5rem}
-.organ-title:first-child{margin-top:0}
+.organ-groups{display:flex;flex-direction:column;gap:1rem;margin-top:.75rem}
+.organ-group{background:#f8fafc;border:1px solid var(--line);border-radius:var(--radius-sm);padding:1rem 1.1rem}
+.organ-title{font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--primary-700);margin:0 0 .65rem}
+.organ-groups+.chips-standalone{margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--line-2)}
 
 /* ---------- Summary page ---------- */
 .kv{display:grid;grid-template-columns:minmax(120px,170px) 1fr;gap:.55rem 1rem;font-size:.9rem}
