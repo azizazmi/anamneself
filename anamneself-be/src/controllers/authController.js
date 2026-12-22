@@ -1,7 +1,30 @@
-const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const supabase = require('../config/supabase');
 
-const SAFE_USER_FIELDS = 'id, full_name, email, role, birth_date, gender, phone, str_number, created_at';
+const USER_PUBLIC_COLUMNS =
+  'id, full_name, email, role, birth_date, gender, phone, str_number, created_at';
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  if (!salt || !keyHex) return false;
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const derivedBuf = crypto.scryptSync(password, salt, 64);
+  if (keyBuf.length !== derivedBuf.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+function sanitizeUser(user) {
+  if (!user) return null;
+  const { password_hash: _removed, ...safeUser } = user;
+  return safeUser;
+}
 
 // POST /api/auth/register
 exports.register = async (req, res) => {
@@ -23,6 +46,12 @@ exports.register = async (req, res) => {
         error: 'Nama lengkap, email, dan password wajib diisi',
       });
     }
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        error: 'Password minimal 6 karakter',
+      });
+    }
     if (!['patient', 'doctor'].includes(role)) {
       return res.status(400).json({ success: false, error: 'Peran tidak valid' });
     }
@@ -36,15 +65,16 @@ exports.register = async (req, res) => {
       .maybeSingle();
 
     if (existing) {
-      return res.status(409).json({ success: false, error: 'Email sudah terdaftar. Silakan masuk.' });
+      return res.status(409).json({
+        success: false,
+        error: 'Email sudah terdaftar. Silakan masuk.',
+      });
     }
-
-    const password_hash = await bcrypt.hash(password, 10);
 
     const payload = {
       full_name: full_name.trim(),
       email: normalizedEmail,
-      password_hash,
+      password_hash: hashPassword(String(password)),
       role,
       birth_date: birth_date || null,
       gender: gender === 'L' || gender === 'P' ? gender : null,
@@ -55,7 +85,7 @@ exports.register = async (req, res) => {
     const { data, error } = await supabase
       .from('users')
       .insert([payload])
-      .select(SAFE_USER_FIELDS)
+      .select(USER_PUBLIC_COLUMNS)
       .single();
 
     if (error) throw error;
@@ -70,7 +100,10 @@ exports.login = async (req, res) => {
   try {
     const { email, password, role } = req.body;
     if (!email || !password) {
-      return res.status(400).json({ success: false, error: 'Email dan password wajib diisi' });
+      return res.status(400).json({
+        success: false,
+        error: 'Email dan password wajib diisi',
+      });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
@@ -81,10 +114,10 @@ exports.login = async (req, res) => {
       .maybeSingle();
 
     if (error) throw error;
-    if (!user) {
-      return res.status(404).json({
+    if (!user || !verifyPassword(String(password), user.password_hash)) {
+      return res.status(401).json({
         success: false,
-        error: 'Akun tidak ditemukan. Silakan daftar terlebih dahulu.',
+        error: 'Email atau password salah.',
       });
     }
 
@@ -97,20 +130,7 @@ exports.login = async (req, res) => {
       });
     }
 
-    if (!user.password_hash) {
-      return res.status(400).json({
-        success: false,
-        error: 'Akun ini belum memiliki password. Silakan daftar ulang atau set password terlebih dahulu.',
-      });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password_hash);
-    if (!isMatch) {
-      return res.status(401).json({ success: false, error: 'Password salah.' });
-    }
-
-    const { password_hash, ...safeUser } = user;
-    res.json({ success: true, data: safeUser });
+    res.json({ success: true, data: sanitizeUser(user) });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -122,12 +142,14 @@ exports.getUserById = async (req, res) => {
     const { id } = req.params;
     const { data, error } = await supabase
       .from('users')
-      .select(SAFE_USER_FIELDS)
+      .select(USER_PUBLIC_COLUMNS)
       .eq('id', id)
       .maybeSingle();
 
     if (error) throw error;
-    if (!data) return res.status(404).json({ success: false, error: 'Pengguna tidak ditemukan' });
+    if (!data) {
+      return res.status(404).json({ success: false, error: 'Pengguna tidak ditemukan' });
+    }
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -151,7 +173,7 @@ exports.updateProfile = async (req, res) => {
       .from('users')
       .update(updates)
       .eq('id', id)
-      .select(SAFE_USER_FIELDS)
+      .select(USER_PUBLIC_COLUMNS)
       .single();
 
     if (error) throw error;
