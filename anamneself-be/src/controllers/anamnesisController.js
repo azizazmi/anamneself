@@ -3,6 +3,14 @@ const supabase = require('../config/supabase');
 // POST /api/anamnesis/submit
 exports.submitAnamnesis = async (req, res) => {
   try {
+    if (req.body.is_confirmed_by_patient !== true) {
+      return res.status(400).json({
+        success: false,
+        error:
+          'Pasien wajib menyelesaikan pengisian dan menyetujui pernyataan sebelum data diproses.',
+      });
+    }
+
     let {
       complaint_id,
       complaint_slug,
