@@ -652,7 +652,7 @@ export const WIZARD_STEPS_BATUK = [
     questions: [
       {
         id: "batuk_rf",
-        label: "Apakah Anda mengalami hal berikut saat ini? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "Apakah Anda mengalami hal berikut saat ini? (boleh lebih dari satu):",
         type: "checkbox",
         name: "rf_batuk",
         redFlagCodes: ["RF01", "RF02", "RF03", "RF04"],
@@ -671,7 +671,7 @@ export const WIZARD_STEPS_BATUK = [
     questions: [
       {
         id: "batuk_jenis",
-        label: "1. Seperti apa batuk Anda? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "1. Seperti apa batuk Anda? (boleh lebih dari satu):",
         type: "checkbox",
         name: "jenis_batuk",
         options: [
@@ -696,7 +696,7 @@ export const WIZARD_STEPS_BATUK = [
       },
       {
         id: "batuk_dahak",
-        label: "3. Seperti apa dahak Anda? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "3. Seperti apa dahak Anda? (boleh lebih dari satu):",
         type: "checkbox",
         name: "dahak_batuk",
         showIfCode: "BAT02",
@@ -713,7 +713,7 @@ export const WIZARD_STEPS_BATUK = [
     questions: [
       {
         id: "batuk_pemicu",
-        label: "4. Apakah batuk muncul atau bertambah berat setelah hal berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "4. Apakah batuk muncul atau bertambah berat setelah hal berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "pemicu_batuk",
         options: [
@@ -730,7 +730,7 @@ export const WIZARD_STEPS_BATUK = [
       },
       {
         id: "batuk_paparan",
-        label: "5. Apakah hal berikut berlaku untuk Anda? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "5. Apakah hal berikut berlaku untuk Anda? (boleh lebih dari satu):",
         type: "checkbox",
         name: "paparan_batuk",
         groups: [
@@ -782,7 +782,7 @@ export const WIZARD_STEPS_BATUK = [
     questions: [
       {
         id: "batuk_rpd",
-        label: "6. Apakah Anda memiliki kondisi berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "6. Apakah Anda memiliki kondisi berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "rpd_batuk",
         options: [
@@ -824,7 +824,7 @@ export const WIZARD_STEPS_BATUK = [
     questions: [
       {
         id: "batuk_penyerta",
-        label: "8. Selain batuk, apakah Anda juga merasakan keluhan berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "8. Selain batuk, apakah Anda juga merasakan keluhan berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "penyerta_batuk",
         groups: [
@@ -923,7 +923,7 @@ export const WIZARD_STEPS_DIARE = [
     questions: [
       {
         id: "diare_rf",
-        label: "Apakah Anda mengalami hal berikut saat ini? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "Apakah Anda mengalami hal berikut saat ini? (boleh lebih dari satu):",
         type: "checkbox",
         name: "rf_diare",
         redFlagCodes: ["RF01", "RF02", "RF03", "RF04", "RF05"],
@@ -943,7 +943,7 @@ export const WIZARD_STEPS_DIARE = [
     questions: [
       {
         id: "diare_bentuk",
-        label: "1. Seperti apa BAB Anda? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "1. Seperti apa BAB Anda? (boleh lebih dari satu):",
         type: "checkbox",
         name: "bentuk_bab",
         mutexPairs: [["BAB01", "BAB02"]],
@@ -1006,7 +1006,7 @@ export const WIZARD_STEPS_DIARE = [
     questions: [
       {
         id: "diare_pemicu",
-        label: "6. Apakah diare muncul setelah hal berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "6. Apakah diare muncul setelah hal berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "pemicu_diare",
         options: [
@@ -1021,7 +1021,7 @@ export const WIZARD_STEPS_DIARE = [
       },
       {
         id: "diare_paparan",
-        label: "7. Apakah hal berikut berlaku untuk Anda dalam beberapa minggu terakhir? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "7. Apakah hal berikut berlaku untuk Anda dalam beberapa minggu terakhir? (boleh lebih dari satu):",
         type: "checkbox",
         name: "paparan_diare",
         groups: [
@@ -1074,7 +1074,7 @@ export const WIZARD_STEPS_DIARE = [
     questions: [
       {
         id: "diare_rpd",
-        label: "8. Apakah Anda memiliki riwayat berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "8. Apakah Anda memiliki riwayat berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "rpd_diare",
         options: [
@@ -1108,7 +1108,7 @@ export const WIZARD_STEPS_DIARE = [
     questions: [
       {
         id: "diare_penyerta",
-        label: "10. Selain diare, apakah Anda juga merasakan keluhan berikut? <span class=\"muted\" style=\"font-weight:500\">(boleh lebih dari satu)</span>:",
+        label: "10. Selain diare, apakah Anda juga merasakan keluhan berikut? (boleh lebih dari satu):",
         type: "checkbox",
         name: "penyerta_diare",
         groups: [
@@ -1247,4 +1247,5 @@ export const CLINICAL_MODULES = {
     steps: WIZARD_STEPS_DIARE
   }
 };
+
 
