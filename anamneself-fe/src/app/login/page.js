@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Icon } from '@/components/Icons';
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+import { API_URL, setStoredUser } from '@/lib/authClient';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,13 +11,13 @@ export default function LoginPage() {
   const [isRegister, setIsRegister] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [gender, setGender] = useState('L');
   const [birthDate, setBirthDate] = useState('');
   const [phone, setPhone] = useState('');
   const [strNumber, setStrNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [password, setPassword] = useState('');
 
   const apiRole = role === 'dokter' ? 'doctor' : 'patient';
 
@@ -32,7 +31,7 @@ export default function LoginPage() {
     if (!res.ok || !json?.success) {
       throw new Error(json?.error || 'Autentikasi gagal');
     }
-    localStorage.setItem('anamneself_user', JSON.stringify(json.data));
+    setStoredUser(json.data);
     router.push(json.data.role === 'doctor' ? '/doctor' : '/patient');
   };
 
@@ -43,22 +42,22 @@ export default function LoginPage() {
     try {
       if (isRegister) {
         await doAuthRequest('/auth/register', {
-            full_name: fullName,
-            email,
-            password,
-            role: apiRole,
-            gender,
-            birth_date: birthDate || null,
-            phone: phone || null,
-            str_number: apiRole === 'doctor' ? strNumber || null : null,
+          full_name: fullName,
+          email,
+          password,
+          role: apiRole,
+          gender,
+          birth_date: birthDate || null,
+          phone: phone || null,
+          str_number: apiRole === 'doctor' ? strNumber || null : null,
         });
-        } else {
+      } else {
         await doAuthRequest('/auth/login', {
-            email,
-            password,
-            role: apiRole,
+          email,
+          password,
+          role: apiRole,
         });
-        }
+      }
     } catch (err) {
       setError(err.message || 'Gagal terhubung ke server backend');
     } finally {
@@ -67,22 +66,22 @@ export default function LoginPage() {
   };
 
   const handleDemoLogin = async (demoRole) => {
-  setError('');
-  setLoading(true);
-  try {
-    const demoEmail =
-      demoRole === 'doctor' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id';
-    await doAuthRequest('/auth/login', {
-      email: demoEmail,
-      password: 'password123', // sesuaikan dengan password dummy di Supabase
-      role: demoRole,
-    });
-  } catch (err) {
-    setError(err.message || 'Gagal masuk akun demo');
-  } finally {
-    setLoading(false);
-  }
-};
+    setError('');
+    setLoading(true);
+    try {
+      const demoEmail =
+        demoRole === 'doctor' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id';
+      await doAuthRequest('/auth/login', {
+        email: demoEmail,
+        password: 'password123',
+        role: demoRole,
+      });
+    } catch (err) {
+      setError(err.message || 'Gagal masuk akun demo');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="auth">
@@ -136,7 +135,7 @@ export default function LoginPage() {
           <p className="muted small mt-1">
             {isRegister
               ? 'Lengkapi data diri untuk mendaftar ke database AnamneSelf.'
-              : 'Masuk menggunakan email terdaftar di AnamneSelf.'}
+              : 'Masuk menggunakan email dan password terdaftar di AnamneSelf.'}
           </p>
 
           {error && (
@@ -190,20 +189,19 @@ export default function LoginPage() {
             {isRegister && (
               <>
                 <div className="field">
-                <label htmlFor="password">Password</label>
-                <div className="input-icon">
-                    <Icon name="shield" />
+                  <label htmlFor="fullname">Nama Lengkap</label>
+                  <div className="input-icon">
+                    <Icon name="user" />
                     <input
-                    className="input"
-                    id="password"
-                    type="password"
-                    placeholder={isRegister ? 'Minimal 6 karakter' : 'Masukkan password'}
-                    autoComplete={isRegister ? 'new-password' : 'current-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
+                      className="input"
+                      id="fullname"
+                      type="text"
+                      placeholder="Contoh: Siti Aminah"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      required
                     />
-                </div>
+                  </div>
                 </div>
 
                 <div className="form-row">
@@ -277,10 +275,28 @@ export default function LoginPage() {
                   type="email"
                   placeholder={
                     role === 'dokter' ? 'dokter@klinikfirdaus.demo' : 'budi@demo.anamneself.id'
-                    }
+                  }
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label htmlFor="password">Password</label>
+              <div className="input-icon">
+                <Icon name="lock" />
+                <input
+                  className="input"
+                  id="password"
+                  type="password"
+                  placeholder={isRegister ? 'Minimal 6 karakter' : 'Masukkan password'}
+                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
                   required
                 />
               </div>
@@ -312,7 +328,7 @@ export default function LoginPage() {
             <div className="row" style={{ gap: '.5rem' }}>
               <Icon name="info" />
               <p className="small">
-                <b>Akun Demo Database:</b> Masuk cepat dengan data tersimpan di Supabase.
+                <b>Akun Demo Database:</b> Masuk cepat dengan password ter-hash di Supabase.
               </p>
             </div>
             <div className="row" style={{ width: '100%' }}>
